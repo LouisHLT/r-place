@@ -17,3 +17,6 @@ admin_user_ids = [
   "967701064314941451",
   "381061076243972097",
 ]
+
+# The only channel where the bot answers.
+discord_allowed_channel_ids = ["1576602648852045955"]

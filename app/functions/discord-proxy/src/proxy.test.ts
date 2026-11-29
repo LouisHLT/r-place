@@ -24,11 +24,12 @@ function call(body: unknown, { signed = true }: { signed?: boolean } = {}) {
   return { req, res, status: () => status, payload: () => payload };
 }
 
-function setup(publishImpl?: (e: EventEnvelope) => Promise<string>) {
+function setup(publishImpl?: (e: EventEnvelope) => Promise<string>, allowedChannelIds: readonly string[] = []) {
   const published: EventEnvelope[] = [];
   const handler = createDiscordProxyHandler({
     readPublicKey: async () => publicKeyHex,
     publish: publishImpl ?? (async (e) => { published.push(e); return 'msg-1'; }),
+    allowedChannelIds,
   });
   return { handler, published };
 }
@@ -127,4 +128,22 @@ test('normalizeColor accepts hex in any case, short hex and palette names', () =
   assert.equal(normalizeColor('#f00'), '#ff0000');
   assert.equal(normalizeColor('Red'), '#ff0000');
   assert.equal(normalizeColor('#12345'), null);
+});
+
+test('refuses a command sent outside the allowed channel, without publishing it', async () => {
+  const { handler, published } = setup(undefined, ['222222222222222222']);
+  const c = call(command('get', [], { channel_id: '333333333333333333' }));
+  await handler(c.req, c.res);
+  assert.equal(c.status(), 200);
+  assert.equal(c.payload().data.flags, 64);
+  assert.match(c.payload().data.content, /<#222222222222222222>/);
+  assert.equal(published.length, 0);
+});
+
+test('publishes a command sent in the allowed channel', async () => {
+  const { handler, published } = setup(undefined, ['222222222222222222']);
+  const c = call(command('get', [], { channel_id: '222222222222222222' }));
+  await handler(c.req, c.res);
+  assert.equal(c.payload().type, 5);
+  assert.equal(published.length, 1);
 });

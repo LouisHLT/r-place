@@ -52,6 +52,12 @@ variable "admin_user_ids" {
   default     = []
 }
 
+variable "discord_allowed_channel_ids" {
+  type        = list(string)
+  description = "Discord channel IDs where the bot answers commands. Empty: every channel."
+  default     = []
+}
+
 variable "admin_role_id" {
   type        = string
   description = "Discord role ID whose members are admins. Empty: only admin_user_ids."
