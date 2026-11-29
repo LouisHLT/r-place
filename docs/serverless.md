@@ -250,6 +250,11 @@ call the function, so the identity cannot be forged.
      appear at once (global commands take up to an hour). It reads the repository secrets
      `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN`.
 
+   The bot answers only in the channels of `discord_allowed_channel_ids` (`<env>.tfvars`): the
+   proxy refuses a command sent anywhere else, with a message only its author sees, and publishes
+   nothing. To also hide the commands elsewhere: Server Settings → Integrations → the bot →
+   Channels, keep only that channel.
+
    One Discord application has one interactions URL: with the same application in dev and prd, the
    bot answers in the environment whose `gateway_url` is set in the portal. OAuth2 redirects can be
    several, so the web login works in both.
