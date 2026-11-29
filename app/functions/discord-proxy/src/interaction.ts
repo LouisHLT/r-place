@@ -25,6 +25,7 @@ export interface DiscordInteraction {
   application_id?: string;
   token?: string;
   guild_id?: string;
+  channel_id?: string;
   data?: { name?: string; options?: DiscordOption[] };
   member?: { user?: { id?: string; username?: string; global_name?: string | null }; roles?: string[] };
   user?: { id?: string; username?: string; global_name?: string | null };

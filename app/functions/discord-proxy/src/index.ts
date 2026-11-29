@@ -3,6 +3,7 @@
  *
  * 1. Verifies the Ed25519 signature over the raw body, before anything else (401 if invalid).
  * 2. Answers PING with PONG.
+ *    A command sent outside the allowed channels gets an ephemeral refusal and is not published.
  * 3. For a slash command: publishes the event to pixel-draw-events, then answers a deferred response
  *    (type 5) within Discord's 3 s budget. The worker does the work and edits that response.
  *    If the publish fails, the user gets an ephemeral error instead of a response that never comes.
@@ -21,6 +22,8 @@ const EPHEMERAL = 64;
 export interface ProxyDependencies {
   readPublicKey(): Promise<string>;
   publish(envelope: EventEnvelope): Promise<string>;
+  // Channels where the bot answers. Empty: every channel.
+  allowedChannelIds: readonly string[];
 }
 
 function log(severity: string, message: string, fields: Record<string, unknown> = {}) {
@@ -66,6 +69,13 @@ export function createDiscordProxyHandler(deps: ProxyDependencies) {
 
     if (interaction.type !== APPLICATION_COMMAND) {
       res.status(400).send('unsupported interaction type');
+      return;
+    }
+
+    const allowed = deps.allowedChannelIds;
+    if (allowed.length > 0 && !allowed.includes(interaction.channel_id ?? '')) {
+      const where = allowed.map((id) => `<#${id}>`).join(', ');
+      res.status(200).json({ type: CHANNEL_MESSAGE, data: { content: `❌ This bot only answers in ${where}.`, flags: EPHEMERAL } });
       return;
     }
 
@@ -119,6 +129,11 @@ export function createDiscordProxyHandler(deps: ProxyDependencies) {
 
 const SECRET_VERSION = process.env.DISCORD_PUBLIC_KEY_SECRET_VERSION ?? '';
 const TOPIC = process.env.PIXEL_DRAW_TOPIC ?? 'pixel-draw-events';
+// Comma-separated channel IDs, set by Terraform (discord_allowed_channel_ids).
+const ALLOWED_CHANNEL_IDS = (process.env.DISCORD_ALLOWED_CHANNEL_IDS ?? '')
+  .split(',')
+  .map((id) => id.trim())
+  .filter((id) => id !== '');
 let cachedKey: string | undefined;
 let pubsub: import('@google-cloud/pubsub').PubSub | undefined;
 
@@ -149,4 +164,4 @@ async function publish(envelope: EventEnvelope): Promise<string> {
   });
 }
 
-ff.http('discordProxy', createDiscordProxyHandler({ readPublicKey, publish }));
+ff.http('discordProxy', createDiscordProxyHandler({ readPublicKey, publish, allowedChannelIds: ALLOWED_CHANNEL_IDS }));

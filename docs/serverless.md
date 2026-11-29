@@ -241,7 +241,24 @@ call the function, so the identity cannot be forged.
    printf '%s' "<client secret>" | gcloud secrets versions add discord-client-secret --data-file=- --project=<project>
    printf '%s' "<public key>"    | gcloud secrets versions add discord-public-key   --data-file=- --project=<project>
    ```
-4. Nothing to do for the frontend: each release builds it from `terraform output -json frontend_build_env`
+4. Bring the bot to the Discord server and register its commands. This needs no deployment:
+   - invite it with
+     `https://discord.com/oauth2/authorize?client_id=<discord_client_id>&scope=bot+applications.commands&permissions=8`
+     (Administrator, a team choice so that no permission is ever missing; the functions themselves
+     need none, they answer through the interaction webhooks, never with the bot token);
+   - run the `register-discord-commands` workflow with the server ID in `guild_id`, so the commands
+     appear at once (global commands take up to an hour). It reads the repository secrets
+     `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN`.
+
+   The bot answers only in the channels of `discord_allowed_channel_ids` (`<env>.tfvars`): the
+   proxy refuses a command sent anywhere else, with a message only its author sees, and publishes
+   nothing. To also hide the commands elsewhere: Server Settings → Integrations → the bot →
+   Channels, keep only that channel.
+
+   One Discord application has one interactions URL: with the same application in dev and prd, the
+   bot answers in the environment whose `gateway_url` is set in the portal. OAuth2 redirects can be
+   several, so the web login works in both.
+5. Nothing to do for the frontend: each release builds it from `terraform output -json frontend_build_env`
    and deploys it to the default Hosting site (see [frontend.md](frontend.md#9-build-and-deployment-issue-168)).
 
 Check: `curl -X POST <gateway_url>/draw` answers 401 (no Firebase token); the worker URL answers 403
