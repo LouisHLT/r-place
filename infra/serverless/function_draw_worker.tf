@@ -53,5 +53,6 @@ resource "google_cloudfunctions2_function" "draw_worker" {
   depends_on = [
     google_project_service.serverless,
     google_project_iam_member.build,
+    terraform_data.wait_for_build_iam,
   ]
 }

@@ -20,6 +20,15 @@ resource "google_project_iam_member" "build" {
   member  = "serviceAccount:${google_service_account.build.email}"
 }
 
+# GCP IAM bindings take up to ~60s to propagate; wait before Cloud Build reads gcf-v2-sources on a fresh project.
+resource "terraform_data" "wait_for_build_iam" {
+  triggers_replace = [for k, v in google_project_iam_member.build : v.id]
+
+  provisioner "local-exec" {
+    command = "sleep 60"
+  }
+}
+
 # Runtime identity of the hello function.
 resource "google_service_account" "hello" {
   account_id   = "fn-hello"
@@ -66,6 +75,10 @@ resource "google_service_account" "gateway" {
   description  = "Used by API Gateway to invoke the proxy functions."
 }
 
+data "google_project" "current" {
+  project_id = var.project_id
+}
+
 # Google-managed API Gateway Service Agent (Issue #132).
 # Required to generate OIDC ID tokens when invoking backend Cloud Run services.
 resource "google_project_service_identity" "apigateway" {
@@ -76,10 +89,14 @@ resource "google_project_service_identity" "apigateway" {
 
 # Grants the API Gateway Service Agent permission to impersonate the gateway service account
 # and mint JWT ID tokens for private backend functions (Issue #132).
+# Note: apigateway.googleapis.com's google_project_service_identity omits `.email` (null),
+# so we build the standard Google-managed service agent email from the project number.
 resource "google_service_account_iam_member" "gateway_token_creator" {
   service_account_id = google_service_account.gateway.name
   role               = "roles/iam.serviceAccountTokenCreator"
-  member             = "serviceAccount:${google_project_service_identity.apigateway.email}"
+  member             = "serviceAccount:service-${data.google_project.current.number}@gcp-sa-apigateway.iam.gserviceaccount.com"
+
+  depends_on = [google_project_service_identity.apigateway]
 }
 
 # Runtime identity of the draw worker function (Issue #136).
