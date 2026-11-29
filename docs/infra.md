@@ -341,9 +341,11 @@ environment filled in. **Cluster and runners** (`cluster.json`) shows:
 - the runner activity from the controller's metrics: jobs assigned and running (the difference is the
   jobs waiting) and runners registered, busy and wanted.
 
-**Functions and gateway** (`serverless.json`) shows, for `hello`, the requests per second by response
-class, the share of 5xx, the latency (p50 and p95) and the running instances (0 when idle), and the
-requests per second of the API gateway. Queue depth and dead letters will join it with Pub/Sub.
+**Functions and gateway** (`serverless.json`) shows, one line per function (`discord-proxy`,
+`web-draw-proxy`, `auth-callback`, `draw-worker`, `snapshot-notifier`, `hello`), the requests per second,
+the share of 5xx, the latency (p50 and p95) and the instances (0 when idle, scaling out under load), and the
+requests per second of the API gateway. Queue depth and dead letters are on the Cloud Monitoring dashboard
+of the serverless stack (`infra/serverless/dashboards.tf`), with an instance count per function too.
 
 The queries were checked against the Managed Prometheus API of dev, except the runner activity ones
 (`gha_*`), which exist once the metrics of the controller are on. Dev had no traffic on `hello` and the

@@ -98,17 +98,19 @@ node ../../tests/load/burst-load.mjs \
 During and immediately following the test run, open the **Google Cloud Monitoring Dashboards** deployed via Terraform:
 
 ### 1. Serverless Application Dashboard (`serverless_app`)
-Defined in [infra/serverless/dashboards.tf](file:///c:/Users/Quadu/Desktop/boulot/cloud&Serverless/infra/serverless/dashboards.tf):
+Defined in [infra/serverless/dashboards.tf](../infra/serverless/dashboards.tf):
 
 | Widget Title | Metric Monitored | What to Observe |
 |---|---|---|
-| **Cloud Run Invocations** | `run.googleapis.com/request_count` | Sharp spike in requests matching the test concurrency |
-| **Active Container Instances** | `run.googleapis.com/container/instance_count` | Scale-up of `web-draw-proxy` and `draw-worker` instances |
-| **5xx Error Rate** | Error count vs request count | Must remain at **0%** (no unhandled exceptions) |
-| **p95 Latency** | `run.googleapis.com/request_latencies` | Proxy latency remains $< 150\text{ ms}$ (since it only buffers to Pub/Sub) |
-| **Pub/Sub Queue Depth** | `pubsub.googleapis.com/subscription/num_undelivered_messages` | Rises sharply during the burst, then drains smoothly to 0 |
-| **Oldest Unacked Message Age** | `pubsub.googleapis.com/subscription/oldest_unacked_message_age` | Remains low ($< 30\text{ s}$), demonstrating fast consumption |
-| **Dead-Letter Queue (DLQ)** | Messages in `pixel-draw-events-dlq` | **Strictly 0**. Any count $> 0$ indicates poisoned messages |
+| **Cloud Functions Invocations** | `run.googleapis.com/request_count` | Sharp spike in requests matching the test concurrency |
+| **Cloud Functions Errors (5xx)** | `request_count` with `response_code_class="5xx"` | Must remain at **0** (no unhandled exceptions) |
+| **Cloud Functions Execution Latency (p95 ms)** | `run.googleapis.com/request_latencies` | Proxy latency stays low (it only publishes to Pub/Sub) |
+| **Pub/Sub Queue Depth** | `pubsub.googleapis.com/subscription/num_undelivered_messages` | Rises sharply during the burst, then drains to 0 |
+| **Oldest Unacked Message Age** | `pubsub.googleapis.com/subscription/oldest_unacked_message_age` | Stays low, showing the backlog is consumed |
+| **Dead-Letter Queues** | Messages waiting in `pixel-draw-events-dlq-inspection` and `snapshot-ready-dlq-inspection` | **Strictly 0**. Any count $> 0$ means poisoned messages |
+| **Cloud Functions Instances (scaling per function)** | `run.googleapis.com/container/instance_count` | Scale-out of `web-draw-proxy` and `draw-worker`, then back to 0 |
+
+The Grafana dashboard **Functions and gateway** shows the same scaling, one line per function.
 
 ### 2. Cluster & Runners Dashboards
 The Cloud Monitoring dashboard of [infra/foundation/monitoring.tf](../infra/foundation/monitoring.tf) and the Grafana
