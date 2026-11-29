@@ -147,7 +147,7 @@ resource "google_monitoring_dashboard" "cluster" {
                     }
                   }
                 }
-                plotType           = "BAR"
+                plotType           = "STACKED_BAR"
                 minAlignmentPeriod = "60s"
               }
             ]
@@ -299,9 +299,10 @@ resource "google_monitoring_alert_policy" "runner_jobs_waiting" {
     display_name = "Jobs assigned but not running for 10 minutes"
 
     condition_prometheus_query_language {
-      query               = "sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0"
-      duration            = "600s"
-      evaluation_interval = "60s"
+      query                     = "sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0"
+      duration                  = "600s"
+      evaluation_interval       = "60s"
+      disable_metric_validation = true
     }
   }
 
