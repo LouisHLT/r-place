@@ -7,7 +7,8 @@
  * - Execution latency (p50, p95 ms)
  * - Pub/Sub queue depth (undelivered messages)
  * - Pub/Sub oldest unacked message age (seconds)
- * - Dead-letter queue (DLQ) message count
+ * - Dead-letter queues (DLQ): messages waiting in both inspection subscriptions
+ * - Instances per function (serverless scaling, C08 §8)
  */
 
 resource "google_monitoring_dashboard" "serverless_app" {
@@ -114,16 +115,41 @@ resource "google_monitoring_dashboard" "serverless_app" {
           }
         },
         {
-          title = "Dead-Letter Queue (DLQ) Message Activity"
+          title = "Dead-Letter Queues (messages parked for inspection)"
           xyChart = {
             dataSets = [
               {
                 timeSeriesQuery = {
                   timeSeriesFilter = {
-                    filter = "metric.type=\"pubsub.googleapis.com/topic/send_request_count\" resource.type=\"pubsub_topic\" resource.label.topic_id=\"pixel-draw-events-dlq\""
+                    filter = "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" resource.type=\"pubsub_subscription\" resource.label.subscription_id=one_of(\"${google_pubsub_subscription.dlq_inspection.name}\", \"${google_pubsub_subscription.snapshot_dlq_inspection.name}\")"
                     aggregation = {
-                      alignmentPeriod  = "60s"
-                      perSeriesAligner = "ALIGN_RATE"
+                      alignmentPeriod    = "60s"
+                      perSeriesAligner   = "ALIGN_MAX"
+                      crossSeriesReducer = "REDUCE_SUM"
+                      groupByFields      = ["resource.label.subscription_id"]
+                    }
+                  }
+                }
+              }
+            ]
+          }
+        },
+        {
+          # Serverless scaling (C08 §8): instances per function, idle and active, to show the functions
+          # scaling out under load and back to zero, while Pub/Sub absorbs the burst (queue depth above).
+          title = "Cloud Functions Instances (scaling per function)"
+          xyChart = {
+            dataSets = [
+              {
+                plotType = "STACKED_AREA"
+                timeSeriesQuery = {
+                  timeSeriesFilter = {
+                    filter = "metric.type=\"run.googleapis.com/container/instance_count\" resource.type=\"cloud_run_revision\""
+                    aggregation = {
+                      alignmentPeriod    = "60s"
+                      perSeriesAligner   = "ALIGN_MAX"
+                      crossSeriesReducer = "REDUCE_SUM"
+                      groupByFields      = ["resource.label.service_name"]
                     }
                   }
                 }

@@ -1,10 +1,10 @@
 {
   "uid": "serverless-overview",
   "title": "Functions and gateway",
-  "description": "The hello function and the API gateway: traffic, errors, latency, instances (issue #86).",
+  "description": "Every Cloud Function (one series per function) and the API gateway: traffic, errors, latency, instances (issue #86, C08 §8).",
   "tags": [
     "serverless",
-    "hello",
+    "functions",
     "gateway"
   ],
   "timezone": "browser",
@@ -20,8 +20,8 @@
     {
       "id": 1,
       "type": "timeseries",
-      "title": "hello: requests per second",
-      "description": "Requests received by the function, by response class (2xx, 4xx, 5xx).",
+      "title": "Functions: requests per second",
+      "description": "Requests received by each function (proxies, auth-callback, Pub/Sub pushes to the workers).",
       "datasource": {
         "type": "stackdriver",
         "uid": "gcm"
@@ -68,9 +68,9 @@
           "queryType": "promQL",
           "promQLQuery": {
             "projectName": "__PROJECT_ID__",
-            "expr": "sum by (response_code_class) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"hello\"}[5m]))",
+            "expr": "sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\"}[5m]))",
             "step": "60s",
-            "legendFormat": "{{response_code_class}}"
+            "legendFormat": "{{service_name}}"
           }
         }
       ]
@@ -78,8 +78,8 @@
     {
       "id": 2,
       "type": "timeseries",
-      "title": "hello: error ratio",
-      "description": "Share of 5xx responses. The hello-errors alert fires on any 5xx.",
+      "title": "Functions: error ratio",
+      "description": "Share of 5xx responses per function. The serverless 5xx-rate alert fires above 5%.",
       "datasource": {
         "type": "stackdriver",
         "uid": "gcm"
@@ -123,9 +123,9 @@
           "queryType": "promQL",
           "promQLQuery": {
             "projectName": "__PROJECT_ID__",
-            "expr": "sum(rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"hello\",response_code_class=\"5xx\"}[5m])) / sum(rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",service_name=\"hello\"}[5m]))",
+            "expr": "sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\",response_code_class=\"5xx\"}[5m])) / sum by (service_name) (rate(run_googleapis_com:request_count{monitored_resource=\"cloud_run_revision\"}[5m]))",
             "step": "60s",
-            "legendFormat": "5xx ratio"
+            "legendFormat": "{{service_name}}"
           }
         }
       ]
@@ -133,8 +133,8 @@
     {
       "id": 3,
       "type": "timeseries",
-      "title": "hello: latency",
-      "description": "Time to answer, 50th and 95th percentile.",
+      "title": "Functions: latency",
+      "description": "Time to answer per function, 50th and 95th percentile.",
       "datasource": {
         "type": "stackdriver",
         "uid": "gcm"
@@ -178,9 +178,9 @@
           "queryType": "promQL",
           "promQLQuery": {
             "projectName": "__PROJECT_ID__",
-            "expr": "histogram_quantile(0.5, sum by (le) (rate(run_googleapis_com:request_latencies_bucket{monitored_resource=\"cloud_run_revision\",service_name=\"hello\"}[5m])))",
+            "expr": "histogram_quantile(0.5, sum by (le, service_name) (rate(run_googleapis_com:request_latencies_bucket{monitored_resource=\"cloud_run_revision\"}[5m])))",
             "step": "60s",
-            "legendFormat": "p50"
+            "legendFormat": "{{service_name}} p50"
           }
         },
         {
@@ -192,9 +192,9 @@
           "queryType": "promQL",
           "promQLQuery": {
             "projectName": "__PROJECT_ID__",
-            "expr": "histogram_quantile(0.95, sum by (le) (rate(run_googleapis_com:request_latencies_bucket{monitored_resource=\"cloud_run_revision\",service_name=\"hello\"}[5m])))",
+            "expr": "histogram_quantile(0.95, sum by (le, service_name) (rate(run_googleapis_com:request_latencies_bucket{monitored_resource=\"cloud_run_revision\"}[5m])))",
             "step": "60s",
-            "legendFormat": "p95"
+            "legendFormat": "{{service_name}} p95"
           }
         }
       ]
@@ -202,8 +202,8 @@
     {
       "id": 4,
       "type": "timeseries",
-      "title": "hello: instances",
-      "description": "Running instances. It scales to 0 when idle and up to the maximum under load.",
+      "title": "Functions: instances (scaling)",
+      "description": "Instances per function (idle + active). Each scales to 0 when idle and out to its maximum under load, while Pub/Sub buffers the burst.",
       "datasource": {
         "type": "stackdriver",
         "uid": "gcm"
@@ -247,9 +247,9 @@
           "queryType": "promQL",
           "promQLQuery": {
             "projectName": "__PROJECT_ID__",
-            "expr": "sum by (state) (run_googleapis_com:container_instance_count{monitored_resource=\"cloud_run_revision\",service_name=\"hello\"})",
+            "expr": "sum by (service_name) (run_googleapis_com:container_instance_count{monitored_resource=\"cloud_run_revision\"})",
             "step": "60s",
-            "legendFormat": "{{state}}"
+            "legendFormat": "{{service_name}}"
           }
         }
       ]
