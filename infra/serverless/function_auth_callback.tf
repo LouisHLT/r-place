@@ -56,6 +56,7 @@ resource "google_cloudfunctions2_function" "auth_callback" {
   depends_on = [
     google_project_service.serverless,
     google_project_iam_member.build,
+    terraform_data.wait_for_build_iam,
     google_secret_manager_secret_iam_member.auth_callback_reads_client_secret,
   ]
 }
