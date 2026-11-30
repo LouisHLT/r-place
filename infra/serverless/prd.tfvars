@@ -11,7 +11,7 @@ alert_emails = [
 # Discord application (public ID). Secret values are in Secret Manager (docs/serverless.md).
 discord_client_id = "1563124060290949170"
 
-# Discord IDs of the admins (/admin, /snapshot).
+# Discord IDs of the admins (/admin commands).
 admin_user_ids = [
   "322819052403818517",
   "967701064314941451",

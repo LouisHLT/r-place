@@ -165,12 +165,8 @@ export function createDrawWorkerHandler(resolveDeps: () => WorkerDependencies) {
           return;
         }
 
+        // Open to every user: the subject marks only the /admin commands as admin only.
         if (data.commandName === 'snapshot') {
-          if (!admin()) {
-            await reply('⛔ `/snapshot` is reserved to administrators.');
-            done('unauthorized');
-            return;
-          }
           if (!appId || !token) {
             // Nobody to send the link to: the notifier would ignore the object anyway.
             done('invalid_arguments');

@@ -190,13 +190,17 @@ test('draw worker', async (t) => {
     assert.deepEqual([...images[0]!.subarray(0, 4)], [0x89, 0x50, 0x4e, 0x47]);
   });
 
-  await t.test('/snapshot stores a timestamped image with the interaction in its metadata (admins only)', async () => {
-    const { handler, saved, replies } = setup({}, ['eve']);
-    const refused = http(push(command('s0', 'mallory', 'snapshot')));
-    await handler(refused.req, refused.res);
-    assert.equal(refused.data().status, 'unauthorized');
-    assert.equal(saved.length, 0);
+  await t.test('/snapshot is open to a user who is not an admin', async () => {
+    const { handler, saved } = setup({}, ['eve']);
+    const h = http(push(command('s0', 'mallory', 'snapshot')));
+    await handler(h.req, h.res);
+    assert.equal(h.data().status, 'snapshot_success');
+    assert.equal(saved.length, 1);
+    assert.equal(saved[0]!.metadata.requestedBy, 'mallory');
+  });
 
+  await t.test('/snapshot stores a timestamped image with the interaction in its metadata', async () => {
+    const { handler, saved, replies } = setup({}, ['eve']);
     const traceParent = '00-abcdef1234567890abcdef1234567890-1122334455667788-01';
     const h = http(push({ ...command('s1', 'eve', 'snapshot'), traceParent }));
     await handler(h.req, h.res);

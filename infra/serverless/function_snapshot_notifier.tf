@@ -36,7 +36,7 @@ resource "google_cloudfunctions2_function" "snapshot_notifier" {
   service_config {
     service_account_email = google_service_account.snapshot_notifier.email
     min_instance_count    = 0
-    # Snapshots are rare admin commands: two instances are plenty, Pub/Sub buffers the rest.
+    # Snapshots are rare: two instances are plenty, Pub/Sub buffers the rest.
     max_instance_count             = 2
     available_memory               = "256M"
     timeout_seconds                = 30
