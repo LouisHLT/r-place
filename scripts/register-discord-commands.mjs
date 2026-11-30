@@ -5,7 +5,7 @@
  * Registers the mandatory commands required by C07 §1.1:
  * - /draw (x, y, color)
  * - /get
- * - /snapshot (admin only)
+ * - /snapshot
  * - /admin pause
  * - /admin resume
  * - /admin clear
@@ -58,9 +58,8 @@ export const DISCORD_COMMANDS = [
   },
   {
     name: 'snapshot',
-    description: 'Generate a timestamped canvas snapshot stored in Cloud Storage with signed URL (Admin)',
+    description: 'Generate a timestamped canvas snapshot stored in Cloud Storage with signed URL',
     type: 1, // CHAT_INPUT
-    default_member_permissions: '8', // ADMINISTRATOR
     options: [],
   },
   {

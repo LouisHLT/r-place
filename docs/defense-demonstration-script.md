@@ -157,7 +157,7 @@ Say: the taint `runner=true:NoSchedule` keeps runners on the Spot pool; `minRunn
    - `/admin pause` with an admin account: a draw from the web or Discord is now refused. Try
      `/admin pause` with a non-admin: refused. Then `/admin resume`;
    - `/admin ratelimit user:@someone limit:5`;
-   - `/snapshot` (admin): the answer first says the snapshot is being prepared (edited by
+   - `/snapshot` (any user, as the subject asks; only `/admin *` is admin only): the answer first says the snapshot is being prepared (edited by
      `draw-worker`), then the same message gets the link. The link comes from `snapshot-notifier`:
      - the worker uploads `snapshots/<timestamp>.png` with the interaction in its custom metadata;
      - the bucket fires the `OBJECT_FINALIZE` notification to `snapshot-ready`;

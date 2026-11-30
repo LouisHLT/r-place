@@ -48,3 +48,12 @@ Option 3: **Hybrid Authorization (Discord Role ID + Firestore Allow-List + Envir
   - Fulfills acceptance criteria of #57, #56, #68.
 - Negative / trade-offs accepted:
   - Checking `config/admins` requires reading a single Firestore document when a non-role user executes an admin command; cached in-memory with a short TTL (60s) to keep latency under 10 ms.
+
+## Update 2026-11-30: `/snapshot` is open to every user
+
+The subject's command table marks only `/admin pause|resume|clear|ratelimit` as *Admin only*;
+`/snapshot` has no such mention, and the subject says to implement the commands exactly. The worker
+no longer checks admin rights for `/snapshot`, and the command is registered without
+`default_member_permissions`. The authorization described above is unchanged for `/admin *`. A
+snapshot costs one small object in the private bucket (deleted after 30 days) and a 1 hour signed
+URL; the volume is bounded by the worker's `max_instance_count` and buffered by Pub/Sub.

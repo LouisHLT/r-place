@@ -48,7 +48,7 @@ variable "discord_client_id" {
 
 variable "admin_user_ids" {
   type        = list(string)
-  description = "Discord user IDs allowed to run /admin and /snapshot (on top of admin_role_id and config/system.admins)."
+  description = "Discord user IDs allowed to run /admin (on top of admin_role_id and config/system.admins)."
   default     = []
 }
 
