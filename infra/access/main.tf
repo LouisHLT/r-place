@@ -39,6 +39,7 @@ locals {
     "roles/cloudfunctions.admin",
     # API Gateway and the API key the gateway checks (serverless stack)
     "roles/apigateway.admin",
+    "roles/servicemanagement.admin", # enable the API Gateway managed service (*.apigateway.*.cloud.goog)
     "roles/serviceusage.apiKeysAdmin",
     # Storage bucket management
     "roles/storage.admin",
