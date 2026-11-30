@@ -98,12 +98,7 @@ export class CanvasRenderer {
     ctx.lineWidth = 1;
     ctx.strokeRect(origin.screenX, origin.screenY, canvasPxWidth, canvasPxHeight);
 
-    // 3. Optional: draw subtle grid lines when zoomed in
-    if (this.showGridLines && viewport.zoom >= 8) {
-      this.renderGridLines(viewport);
-    }
-
-    // 4. Frustum culling: render only visible pixels
+    // 3. Frustum culling: render only visible pixels
     const bounds = getVisibleWorldBounds(viewport);
     const pixelSize = Math.max(1, viewport.zoom);
 
@@ -119,6 +114,11 @@ export class CanvasRenderer {
         // Ceil size to avoid sub-pixel gaps
         ctx.fillRect(screen.screenX, screen.screenY, Math.ceil(pixelSize), Math.ceil(pixelSize));
       }
+    }
+
+    // 4. Grid on top of the pixels, so it stays visible over painted areas too
+    if (this.showGridLines) {
+      this.renderGridLines(viewport);
     }
 
     // 5. Draw selected pixel highlight (reticle)
@@ -138,26 +138,53 @@ export class CanvasRenderer {
     }
   }
 
+  /**
+   * Grid adapted to the zoom, clipped to the 10,000 x 10,000 area:
+   * - zoomed in (a cell of 6 device px or more): a line per cell, plus a stronger line every 10 cells;
+   * - zoomed out: a line every 100 cells, to keep a sense of position on the large grid.
+   * The minor lines fade in with the zoom so they never turn the canvas grey.
+   */
   private renderGridLines(viewport: ViewportState): void {
+    const zoom = viewport.zoom;
+    if (zoom >= 6) {
+      const minorAlpha = Math.min(0.22, 0.1 + (zoom - 6) * 0.012);
+      this.strokeGrid(viewport, 1, `rgba(0, 0, 0, ${minorAlpha.toFixed(3)})`);
+      this.strokeGrid(viewport, 10, 'rgba(0, 0, 0, 0.35)');
+    } else if (zoom * 100 >= 24) {
+      // A 100-cell block is at least 24 device px wide.
+      this.strokeGrid(viewport, 100, 'rgba(0, 0, 0, 0.18)');
+    }
+  }
+
+  /** One crisp 1 device-pixel line every `step` cells, inside the canvas bounds only. */
+  private strokeGrid(viewport: ViewportState, step: number, color: string): void {
     const { ctx } = this;
     const bounds = getVisibleWorldBounds(viewport);
+    const firstX = Math.max(0, Math.ceil(bounds.minX / step) * step);
+    const lastX = Math.min(CANVAS_SIZE, bounds.maxX + 1);
+    const firstY = Math.max(0, Math.ceil(bounds.minY / step) * step);
+    const lastY = Math.min(CANVAS_SIZE, bounds.maxY + 1);
 
-    ctx.strokeStyle = 'rgba(0, 0, 0, 0.08)';
-    ctx.lineWidth = 0.5;
+    const topLeft = worldToScreen(0, 0, viewport);
+    const bottomRight = worldToScreen(CANVAS_SIZE, CANVAS_SIZE, viewport);
+    const top = Math.max(0, topLeft.screenY);
+    const bottom = Math.min(this.canvas.height, bottomRight.screenY);
+    const left = Math.max(0, topLeft.screenX);
+    const right = Math.min(this.canvas.width, bottomRight.screenX);
+
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
     ctx.beginPath();
-
-    for (let x = bounds.minX; x <= bounds.maxX; x++) {
-      const p = worldToScreen(x, 0, viewport);
-      ctx.moveTo(p.screenX, 0);
-      ctx.lineTo(p.screenX, this.canvas.height);
+    for (let x = firstX; x <= lastX; x += step) {
+      const sx = Math.round(worldToScreen(x, 0, viewport).screenX) + 0.5;
+      ctx.moveTo(sx, top);
+      ctx.lineTo(sx, bottom);
     }
-
-    for (let y = bounds.minY; y <= bounds.maxY; y++) {
-      const p = worldToScreen(0, y, viewport);
-      ctx.moveTo(0, p.screenY);
-      ctx.lineTo(this.canvas.width, p.screenY);
+    for (let y = firstY; y <= lastY; y += step) {
+      const sy = Math.round(worldToScreen(0, y, viewport).screenY) + 0.5;
+      ctx.moveTo(left, sy);
+      ctx.lineTo(right, sy);
     }
-
     ctx.stroke();
   }
 }

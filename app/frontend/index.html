@@ -2,7 +2,8 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+    <meta name="theme-color" content="#090a0f" />
     <title>Pixel Canvas — Collaborative 10k × 10k Grid</title>
     <link rel="stylesheet" href="./src/style.css" />
   </head>
@@ -107,7 +108,7 @@
           <span class="btn-icon">💉</span>
           <span class="btn-text">Pick</span>
         </button>
-        <button id="tool-pan" class="btn-dock" title="Hand / Pan View (H or Hold Space)">
+        <button id="tool-pan" class="btn-dock" title="Pan only: clicks never draw (H or hold Space). Dragging pans with any tool.">
           <span class="btn-icon">✋</span>
           <span class="btn-text">Pan</span>
         </button>
@@ -145,7 +146,7 @@
 
       <!-- View & Export Actions -->
       <div class="dock-group">
-        <button id="btn-toggle-grid" class="btn-dock" title="Toggle Alignment Grid (G)">
+        <button id="btn-toggle-grid" class="btn-dock active" title="Toggle Alignment Grid (G)">
           <span class="btn-icon">▦</span>
           <span class="btn-text">Grid: ON</span>
         </button>
@@ -177,7 +178,7 @@
     </aside>
 
     <!-- Bottom-right Inspector Panel -->
-    <section class="hud-inspector" id="inspector">
+    <section class="hud-inspector is-empty" id="inspector">
       <div class="inspector-header">
         <div class="inspector-title-row">
           <span class="inspector-indicator" id="inspect-swatch"></span>
@@ -276,6 +277,8 @@
           </div>
           <div class="shortcut-group">
             <h4>Navigation & View</h4>
+            <div class="shortcut-row"><kbd>Drag</kbd> <span>Pan (any tool)</span></div>
+            <div class="shortcut-row"><kbd>Wheel</kbd> / <kbd>Pinch</kbd> <span>Zoom</span></div>
             <div class="shortcut-row"><kbd>+</kbd> / <kbd>=</kbd> <span>Zoom In</span></div>
             <div class="shortcut-row"><kbd>-</kbd> / <kbd>_</kbd> <span>Zoom Out</span></div>
             <div class="shortcut-row"><kbd>0</kbd> or <kbd>C</kbd> <span>Center View</span></div>

@@ -37,14 +37,10 @@ const PALETTE_COLORS = [
 let currentColor = '#ff0000';
 let currentBrushSize: BrushSize = 1;
 let currentTool: 'draw' | 'pan' | 'pipette' | 'inspect' = 'draw';
-let isMouseDown = false;
 let isSpacePressed = false;
-let lastMouseX = 0;
-let lastMouseY = 0;
 let isCanvasPaused = false;
 let lastClearedAtTimestamp: number | null = null;
 let systemStateInitialized = false;
-let lastDrawnCoord: { x: number; y: number } | null = null;
 
 let userPixelsCount = 0;
 try {
@@ -128,6 +124,7 @@ const inspectAuthor = document.getElementById('inspect-author') as HTMLElement;
 const inspectTime = document.getElementById('inspect-time') as HTMLElement;
 const inspectColor = document.getElementById('inspect-color') as HTMLElement;
 const btnClearInspect = document.getElementById('btn-clear-inspect') as HTMLButtonElement;
+const inspectorPanel = document.getElementById('inspector') as HTMLElement | null;
 
 // Real-time Provider & Manager (Zero polling, strictly event-driven)
 const realtimeProvider = createRealtimeProvider();
@@ -476,34 +473,14 @@ function setTool(tool: 'draw' | 'pan' | 'pipette' | 'inspect'): void {
   toolPipetteBtn?.classList.toggle('active', tool === 'pipette');
   toolInspectBtn?.classList.toggle('active', tool === 'inspect');
 
-  if (tool === 'pan') {
-    canvas.style.cursor = 'grab';
-  } else if (tool === 'pipette') {
-    canvas.style.cursor = 'copy';
-  } else if (tool === 'inspect') {
-    canvas.style.cursor = 'help';
-  } else {
-    canvas.style.cursor = 'crosshair';
-  }
+  canvas.style.cursor = toolCursor();
 }
 
-toolDrawBtn.addEventListener('click', () => {
-  setTool('draw');
-});
-
-toolPanBtn.addEventListener('click', () => {
-  setTool('pan');
-});
-
-toolPipetteBtn?.addEventListener('click', () => {
-  setTool('pipette');
-  showToast('💉 Eyedropper mode active: click a pixel to sample its color (or hold Alt while drawing)', 'info');
-});
-
-toolInspectBtn?.addEventListener('click', () => {
-  setTool('inspect');
-  showToast('🔍 Inspect mode active: click any pixel to view its author & timestamp', 'info');
-});
+// The active button already shows the tool: no toast on a tool switch.
+toolDrawBtn.addEventListener('click', () => setTool('draw'));
+toolPanBtn.addEventListener('click', () => setTool('pan'));
+toolPipetteBtn?.addEventListener('click', () => setTool('pipette'));
+toolInspectBtn?.addEventListener('click', () => setTool('inspect'));
 
 // Palette Popover Toggle & Close
 if (btnTogglePalette && palettePopover) {
@@ -551,16 +528,17 @@ if (btnZoomOut) {
 btnToggleGrid?.addEventListener('click', () => {
   const newEnabled = !renderer.isGridLinesEnabled();
   renderer.setShowGridLines(newEnabled);
-  btnToggleGrid.textContent = `Grid: ${newEnabled ? 'ON' : 'OFF'}`;
+  // Only the label: replacing the button's text would drop its icon.
+  const label = btnToggleGrid.querySelector('.btn-text');
+  if (label) label.textContent = `Grid: ${newEnabled ? 'ON' : 'OFF'}`;
+  btnToggleGrid.classList.toggle('active', newEnabled);
   requestRender();
-  showToast(`Grid: ${newEnabled ? 'Enabled' : 'Disabled'}`, 'info');
 });
 
 // Quick Eraser (White)
 btnQuickEraser?.addEventListener('click', () => {
   selectColor('#ffffff');
   setTool('draw');
-  showToast('🧹 Eraser active (Color set to white #ffffff)', 'info');
 });
 
 resetViewBtn.addEventListener('click', () => {
@@ -692,7 +670,7 @@ authManager.onAuthStateChanged((user: UserProfile | null) => {
     btnDiscordLogin.classList.add('hidden');
     userDisplay.classList.remove('hidden');
     userName.textContent = user.username;
-    showToast(`Logged in as ${user.username}`, 'success');
+    // No toast here: this also runs when the session is restored on every reload.
     const token = authManager.getSessionToken();
     if (token) {
       void authenticateFirebase(token);
@@ -755,12 +733,10 @@ window.addEventListener('keydown', (e) => {
     setTool('draw');
   } else if (e.key === 'v' || e.key === 'V') {
     setTool('inspect');
-    showToast('🔍 Inspect mode active: click any pixel to view its details', 'info');
   } else if (e.key === 'h' || e.key === 'H') {
     setTool('pan');
   } else if (e.key === 'i' || e.key === 'I') {
     setTool('pipette');
-    showToast('💉 Eyedropper mode active: click a pixel to sample its color', 'info');
   } else if (e.key === 'e' || e.key === 'E') {
     btnQuickEraser?.click();
   } else if (e.key === 'g' || e.key === 'G') {
@@ -783,7 +759,6 @@ window.addEventListener('keydown', (e) => {
         }
       });
       updateBrushHint();
-      showToast(`Brush size: ${size}px`, 'info');
     }
   } else if (e.key === '+' || e.key === '=') {
     viewport = zoomAtPoint(canvas.width / 2, canvas.height / 2, 1.25, viewport);
@@ -816,7 +791,7 @@ window.addEventListener('keydown', (e) => {
 window.addEventListener('keyup', (e) => {
   if (e.code === 'Space') {
     isSpacePressed = false;
-    canvas.style.cursor = currentTool === 'pan' ? 'grab' : (currentTool === 'pipette' ? 'copy' : (currentTool === 'inspect' ? 'help' : 'crosshair'));
+    canvas.style.cursor = toolCursor();
   }
 });
 
@@ -824,175 +799,160 @@ canvas.addEventListener('contextmenu', (e) => {
   e.preventDefault();
 });
 
-canvas.addEventListener('mousedown', (e) => {
-  isMouseDown = true;
-  lastDrawnCoord = null;
+// Unified pointer input (mouse, pen and touch), the same on desktop and on a phone:
+// - a click or a tap without movement applies the current tool (draw, inspect, pick);
+// - a drag pans the view whatever the tool, so drawing and moving never need a mode switch;
+// - two fingers pinch to zoom and pan together;
+// - right click inspects, middle click or Space + drag pans.
+// Drawing on release (not on press) is what makes a drag or a pinch never draw by accident.
+const DRAG_THRESHOLD_CSS_PX = 6;
+const activePointers = new Map<number, { x: number; y: number }>(); // device pixels
+interface PointerGesture {
+  startClientX: number;
+  startClientY: number;
+  moved: boolean;
+  button: number;
+  altKey: boolean;
+  panOnly: boolean;
+}
+let gesture: PointerGesture | null = null;
+let pinchDistance = 0;
+let pinchMidpoint = { x: 0, y: 0 };
+
+function devicePoint(e: PointerEvent): { x: number; y: number } {
   const dpr = window.devicePixelRatio || 1;
-  lastMouseX = e.clientX * dpr;
-  lastMouseY = e.clientY * dpr;
+  return { x: e.clientX * dpr, y: e.clientY * dpr };
+}
 
-  const world = screenToWorld(lastMouseX, lastMouseY, viewport);
+function pinchMetrics(): { distance: number; midpoint: { x: number; y: number } } {
+  const [a, b] = Array.from(activePointers.values()) as [{ x: number; y: number }, { x: number; y: number }];
+  return {
+    distance: Math.hypot(b.x - a.x, b.y - a.y),
+    midpoint: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 },
+  };
+}
 
-  // Right-click: inspect pixel directly without modifying canvas
-  if (e.button === 2) {
-    if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-      inspectPixel(world.x, world.y);
-    }
+function isInsideGrid(x: number, y: number): boolean {
+  return x >= 0 && x < 10000 && y >= 0 && y < 10000;
+}
+
+function toolCursor(): string {
+  if (isSpacePressed || currentTool === 'pan') return 'grab';
+  if (currentTool === 'pipette') return 'copy';
+  if (currentTool === 'inspect') return 'help';
+  return 'crosshair';
+}
+
+function updateCoordDisplay(screenX: number, screenY: number): void {
+  const world = screenToWorld(screenX, screenY, viewport);
+  coordDisplay.textContent = isInsideGrid(world.x, world.y) ? `X: ${world.x} , Y: ${world.y}` : 'X: — , Y: —';
+}
+
+/** What a click or a tap does, at the end of a pointer that did not move. */
+function applyToolAt(screenX: number, screenY: number, button: number, altKey: boolean): void {
+  const world = screenToWorld(screenX, screenY, viewport);
+  if (!isInsideGrid(world.x, world.y)) return;
+
+  if (button === 2 || currentTool === 'inspect') {
+    inspectPixel(world.x, world.y);
     return;
   }
-
-  // Middle-click or Space held -> Pan view
-  if (isSpacePressed || currentTool === 'pan' || e.button === 1) {
-    canvas.style.cursor = 'grabbing';
+  if (currentTool === 'pipette' || altKey) {
+    const pickedColor = renderer.getPixelColor(world.x, world.y);
+    selectColor(pickedColor);
+    addRecentColor(pickedColor);
+    setTool('draw');
+    showToast(`💉 Color picked: ${pickedColor}`, 'info');
     return;
   }
-
-  // Left-click actions (strictly on press down, never on release):
-  if (e.button === 0) {
-    // Pipette mode or Alt + click eyedropper
-    if (currentTool === 'pipette' || e.altKey) {
-      if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-        const pickedColor = renderer.getPixelColor(world.x, world.y);
-        selectColor(pickedColor);
-        addRecentColor(pickedColor);
-        setTool('draw');
-        showToast(`💉 Color sampled: ${pickedColor} at (${world.x}, ${world.y})`, 'info');
-      }
-      return;
-    }
-
-    // Inspect mode
-    if (currentTool === 'inspect') {
-      if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-        inspectPixel(world.x, world.y);
-      }
-      return;
-    }
-
-    // Draw strictly 1 pixel/stroke per click (no drawing on hold/drag)
-    if (currentTool === 'draw') {
-      void handleDraw(lastMouseX, lastMouseY);
-    }
+  if (currentTool === 'draw') {
+    void handleDraw(screenX, screenY);
   }
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  canvas.setPointerCapture(e.pointerId);
+  activePointers.set(e.pointerId, devicePoint(e));
+
+  if (activePointers.size === 2) {
+    // A second finger turns the gesture into a pinch: the first finger will not draw.
+    gesture = null;
+    const metrics = pinchMetrics();
+    pinchDistance = metrics.distance;
+    pinchMidpoint = metrics.midpoint;
+    return;
+  }
+  if (activePointers.size > 2) return;
+
+  const panOnly = isSpacePressed || currentTool === 'pan' || e.button === 1;
+  gesture = {
+    startClientX: e.clientX,
+    startClientY: e.clientY,
+    moved: false,
+    button: e.button,
+    altKey: e.altKey,
+    panOnly,
+  };
+  if (panOnly) canvas.style.cursor = 'grabbing';
 });
 
-window.addEventListener('mousemove', (e) => {
-  const dpr = window.devicePixelRatio || 1;
-  const mouseX = e.clientX * dpr;
-  const mouseY = e.clientY * dpr;
+canvas.addEventListener('pointermove', (e) => {
+  const point = devicePoint(e);
+  if (e.pointerType === 'mouse') updateCoordDisplay(point.x, point.y);
 
-  const world = screenToWorld(mouseX, mouseY, viewport);
-  if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-    coordDisplay.textContent = `X: ${world.x} , Y: ${world.y}`;
-  } else {
-    coordDisplay.textContent = `X: — , Y: —`;
-  }
+  const previous = activePointers.get(e.pointerId);
+  if (!previous) return;
+  activePointers.set(e.pointerId, point);
 
-  if (!isMouseDown) return;
-
-  if (isSpacePressed || currentTool === 'pan' || e.buttons === 4) {
-    const dx = mouseX - lastMouseX;
-    const dy = mouseY - lastMouseY;
-    viewport = panViewport(dx, dy, viewport);
+  if (activePointers.size === 2) {
+    const { distance, midpoint } = pinchMetrics();
+    if (pinchDistance > 0 && distance > 0) {
+      viewport = zoomAtPoint(midpoint.x, midpoint.y, distance / pinchDistance, viewport);
+    }
+    viewport = panViewport(midpoint.x - pinchMidpoint.x, midpoint.y - pinchMidpoint.y, viewport);
+    pinchDistance = distance;
+    pinchMidpoint = midpoint;
     realtimeManager.updateViewport(viewport);
     requestRender();
+    return;
   }
-  // In draw or inspect mode: strictly no actions on mousemove (1 action per click)
 
-  lastMouseX = mouseX;
-  lastMouseY = mouseY;
+  if (!gesture || gesture.button === 2) return;
+  if (!gesture.moved) {
+    const travelled = Math.hypot(e.clientX - gesture.startClientX, e.clientY - gesture.startClientY);
+    if (travelled < DRAG_THRESHOLD_CSS_PX) return;
+    gesture.moved = true;
+    canvas.style.cursor = 'grabbing';
+  }
+  viewport = panViewport(point.x - previous.x, point.y - previous.y, viewport);
+  realtimeManager.updateViewport(viewport);
+  requestRender();
 });
 
-window.addEventListener('mouseup', () => {
-  isMouseDown = false;
-  lastDrawnCoord = null;
-  canvas.style.cursor = (isSpacePressed || currentTool === 'pan') ? 'grab' : (currentTool === 'pipette' ? 'copy' : (currentTool === 'inspect' ? 'help' : 'crosshair'));
-  syncUrlHash();
-});
+function endPointer(e: PointerEvent, cancelled: boolean): void {
+  if (!activePointers.has(e.pointerId)) return;
+  const point = devicePoint(e);
+  activePointers.delete(e.pointerId);
 
-// Touch and mobile gestures (pinch-to-zoom, touch pan, touch draw)
-let initialPinchDistance = 0;
-let initialPinchMidpoint = { x: 0, y: 0 };
-let lastTouchX = 0;
-let lastTouchY = 0;
-
-canvas.addEventListener('touchstart', (e) => {
-  const dpr = window.devicePixelRatio || 1;
-  if (e.touches.length === 1) {
-    const touch = e.touches[0]!;
-    lastTouchX = touch.clientX * dpr;
-    lastTouchY = touch.clientY * dpr;
-    lastDrawnCoord = null;
-
-    const world = screenToWorld(lastTouchX, lastTouchY, viewport);
-    if (currentTool === 'draw') {
-      void handleDraw(lastTouchX, lastTouchY);
-    } else if (currentTool === 'pipette') {
-      if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-        const pickedColor = renderer.getPixelColor(world.x, world.y);
-        selectColor(pickedColor);
-        addRecentColor(pickedColor);
-        setTool('draw');
-        showToast(`💉 Color sampled: ${pickedColor} at (${world.x}, ${world.y})`, 'info');
-      }
-    } else if (currentTool === 'inspect') {
-      if (world.x >= 0 && world.x < 10000 && world.y >= 0 && world.y < 10000) {
-        inspectPixel(world.x, world.y);
-      }
-    }
-  } else if (e.touches.length === 2) {
-    const t1 = e.touches[0]!;
-    const t2 = e.touches[1]!;
-    const dx = (t2.clientX - t1.clientX) * dpr;
-    const dy = (t2.clientY - t1.clientY) * dpr;
-    initialPinchDistance = Math.hypot(dx, dy);
-    initialPinchMidpoint = {
-      x: ((t1.clientX + t2.clientX) / 2) * dpr,
-      y: ((t1.clientY + t2.clientY) / 2) * dpr,
-    };
+  if (gesture && !cancelled && !gesture.moved && !gesture.panOnly && activePointers.size === 0) {
+    applyToolAt(point.x, point.y, gesture.button, gesture.altKey);
   }
-}, { passive: false });
 
-canvas.addEventListener('touchmove', (e) => {
-  e.preventDefault();
-  const dpr = window.devicePixelRatio || 1;
-
-  if (e.touches.length === 2) {
-    const t1 = e.touches[0]!;
-    const t2 = e.touches[1]!;
-    const dx = (t2.clientX - t1.clientX) * dpr;
-    const dy = (t2.clientY - t1.clientY) * dpr;
-    const dist = Math.hypot(dx, dy);
-
-    if (initialPinchDistance > 0 && dist > 0) {
-      const factor = dist / initialPinchDistance;
-      const clampedFactor = Math.max(0.85, Math.min(1.15, factor));
-      viewport = zoomAtPoint(initialPinchMidpoint.x, initialPinchMidpoint.y, clampedFactor, viewport);
-      initialPinchDistance = dist;
-      realtimeManager.updateViewport(viewport);
-      requestRender();
-    }
-  } else if (e.touches.length === 1) {
-    const touch = e.touches[0]!;
-    const touchX = touch.clientX * dpr;
-    const touchY = touch.clientY * dpr;
-    const dx = touchX - lastTouchX;
-    const dy = touchY - lastTouchY;
-
-    if (currentTool === 'pan') {
-      viewport = panViewport(dx, dy, viewport);
-      realtimeManager.updateViewport(viewport);
-      requestRender();
-    }
-    // In draw or inspect mode: strictly no action on touchmove
-
-    lastTouchX = touchX;
-    lastTouchY = touchY;
+  if (activePointers.size === 1) {
+    // End of a pinch: the finger left on the screen keeps panning, it never draws.
+    gesture = { startClientX: 0, startClientY: 0, moved: true, button: 0, altKey: false, panOnly: true };
+  } else if (activePointers.size === 0) {
+    gesture = null;
+    pinchDistance = 0;
+    canvas.style.cursor = toolCursor();
+    syncUrlHash();
   }
-}, { passive: false });
+}
 
-canvas.addEventListener('touchend', () => {
-  lastDrawnCoord = null;
+canvas.addEventListener('pointerup', (e) => endPointer(e, false));
+canvas.addEventListener('pointercancel', (e) => endPointer(e, true));
+canvas.addEventListener('pointerleave', (e) => {
+  if (e.pointerType === 'mouse' && !activePointers.has(e.pointerId)) coordDisplay.textContent = 'X: — , Y: —';
 });
 
 if (btnClearInspect) {
@@ -1024,7 +984,6 @@ async function handleDraw(screenX: number, screenY: number): Promise<void> {
     return;
   }
 
-  lastDrawnCoord = { x: world.x, y: world.y };
   userTokens -= batch.length;
   updateTokensDisplay();
 
@@ -1103,6 +1062,7 @@ function inspectPixel(x: number, y: number): void {
   if (btnClearInspect) {
     btnClearInspect.classList.remove('hidden');
   }
+  inspectorPanel?.classList.remove('is-empty');
 }
 
 function clearInspect(): void {
@@ -1122,6 +1082,8 @@ function clearInspect(): void {
   if (btnClearInspect) {
     btnClearInspect.classList.add('hidden');
   }
+  // On a small screen the panel only shows while a pixel is selected (style.css).
+  inspectorPanel?.classList.add('is-empty');
 }
 
 function loadFromUrlHash(): void {
