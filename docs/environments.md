@@ -11,9 +11,12 @@ The decision to isolate environments into distinct GCP projects is recorded in
 
 The values that configure each environment (project ID, region, network ranges, state bucket) are
 in `infra/<stack>/<env>.tfvars` and `infra/<stack>/backends/<env>.hcl`; this page does not repeat
-them. How to run the code is in [infra.md](infra.md). The inventory below was read from the
-projects with `gcloud` on **2026-10-23**, after the access stack was applied; it describes that
-day and drifts as people work, so re-read the project before relying on it.
+them. How to run the code is in [infra.md](infra.md).
+
+The deployment state below was read from the `terraform-deploy` runs on **2026-11-30**. The
+foundation and serverless stacks are applied only by that workflow, so its last green run per
+environment tells which version of the code an environment runs. Re-read the runs (*Actions >
+terraform-deploy*) before relying on it.
 
 | | dev | prd |
 |---|---|---|
@@ -21,8 +24,17 @@ day and drifts as people work, so re-read the project before relying on it.
 | Project number | 812267599723 | 1024204425086 |
 | Created | 2026-10-22 | 2026-10-23 |
 | Billing | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) |
-| Foundation stack (Network & GKE) | applied (VPC, subnet, router, NAT, GKE cluster, system & runner node pools) | applied (VPC, subnet, router, NAT, GKE cluster, system & runner node pools) |
-| Access stack | applied 2026-10-23, 16 resources | applied 2026-10-23, 16 resources |
+| Access stack | applied by hand (see below) | applied by hand (see below) |
+| Foundation stack | `v0.4.3`, applied 2026-11-29 | `v0.3.3`, applied 2026-11-14: network, GKE, ARC, ESO; no `monitoring.tf`, no Grafana |
+| Serverless stack | `v0.4.3`, applied 2026-11-29 | `v0.3.3`, applied 2026-11-14: only API Gateway, `hello` and its secret |
+| Frontend (Firebase Hosting) | `v0.4.3`, deployed 2026-11-29 | not deployed: `frontend-deploy` did not exist in `v0.3.3` |
+
+**prd is behind and does not run the application yet.** `v0.4.1` and `v0.4.2` failed in dev, so
+they never reached prd, and the prd jobs of `v0.4.3` are waiting for the approval of the `prd`
+environment. In `v0.3.3` the serverless stack held only the gateway and `hello`: the Discord and
+web proxies, Pub/Sub, the worker, Firestore, the snapshot bucket, Firebase, the cluster monitoring
+and Grafana exist only in dev until a release goes through prd. That release is tracked in Issue
+#170, and it is the first thing to do before the defense: the grade is judged on prd.
 
 ## Working with environments
 
@@ -49,7 +61,7 @@ Planning infrastructure for an environment is detailed in [infra.md](infra.md).
 
 ### Foundation stack (Network & GKE Cluster), in both projects
 
-Defined in `infra/foundation`, applied on 2026-10-23. The design is in
+Defined in `infra/foundation`, applied by `terraform-deploy` (versions in the summary). The design is in
 [ADR-0013](adr/0013-network-topology-and-ip-addressing.md) and the topology in
 [infra.md](infra.md#network-topology). Each project holds:
 
@@ -64,10 +76,23 @@ Defined in `infra/foundation`, applied on 2026-10-23. The design is in
 | GKE Cluster (`google_container_cluster`) | `teampasx-dev-vpc-gke` | `teampasx-prd-vpc-gke` | Private GKE cluster in `europe-west1-b` for CI/CD runners |
 | System Node Pool (`google_container_node_pool`) | `system-pool` (1 × `e2-medium`) | `system-pool` (1 × `e2-medium`) | Dedicated pool for controllers and cluster services |
 | Runner Node Pool (`google_container_node_pool`) | `runner-pool` (0-2 × `e2-medium` Spot) | `runner-pool` (0-2 × `e2-medium` Spot) | Autoscaling Spot pool with `runner=true:NoSchedule` taint |
-| Monitoring Dashboard (`google_monitoring_dashboard`) | `teampasx-dev-vpc-gke-overview` | `teampasx-prd-vpc-gke-overview` | Cloud Monitoring dashboard for cluster nodes, pods, and runners |
-| Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
-| Grafana (`helm_release`) and the PodMonitoring of the runner controller | in the code, not applied yet | in the code, not applied yet | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
-| Workload Identity and External Secrets Operator (`helm_release`) | in the code, not applied yet | in the code, not applied yet | Copies the runner token from Secret Manager into the cluster ([ADR-0016](adr/0016-external-secrets-operator.md)) |
+| Monitoring Dashboard (`google_monitoring_dashboard`) | `teampasx-dev-vpc-gke-overview` | with the next prd release | Cloud Monitoring dashboard for cluster nodes, pods, and runners |
+| Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | with the next prd release | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
+| Grafana (`helm_release`) and the PodMonitoring of the runner controller | applied | with the next prd release | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
+| Workload Identity and External Secrets Operator (`helm_release`) | applied | applied | Copies the runner credentials from Secret Manager into the cluster ([ADR-0016](adr/0016-external-secrets-operator.md)) |
+| Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners on the `runner-pool` ([ADR-0014](adr/0014-actions-runner-controller.md)) |
+
+### Serverless stack, in both projects
+
+Defined in `infra/serverless`, applied by `terraform-deploy` after the foundation stack. The
+reference is [serverless.md](serverless.md). Each project holds: API Gateway (`gateway.tf`,
+`openapi.yaml.tftpl`), six Cloud Run functions (`hello`, `discord-proxy`, `web-draw-proxy`,
+`draw-worker`, `snapshot-notifier`, `auth-callback`) with one runtime service account each, the
+Pub/Sub topics `pixel-draw-events` and `snapshot-ready` with their dead-letter topics, Firestore
+and its rules, the private snapshot bucket, the secrets of the functions, Firebase (project, web app,
+Authentication, Hosting site), Artifact Registry `functions`, the application dashboard and alerts.
+This is what dev holds. prd holds only the gateway and `hello` until the next release (see the
+summary).
 
 ### Access stack, in both projects
 
@@ -83,12 +108,12 @@ is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the beha
 | Service account | `github-apply` | Identity for apply and destroy, usable only by the GitHub environment of the same name as the project's environment |
 | Project roles of `github-plan` | Viewer, Security Reviewer | Refresh the state and read IAM policies |
 
-| Project roles of `github-apply` | Scoped least-privilege roles (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, and for the rest of the serverless stack Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Service Account Token Creator) | Create resources and their IAM bindings without broad Editor permissions |
+| Project roles of `github-apply` | Scoped least-privilege roles, listed in `infra/access/main.tf` (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Artifact Registry Admin). Service Management Admin is added by PR #188 | Create resources and their IAM bindings without broad Editor permissions |
 | State bucket role | `roles/storage.objectAdmin` on the bucket, for both accounts | Terraform writes a lock even for a plan |
 | Impersonation bindings | `roles/iam.workloadIdentityUser` on each account | Who may use each account, as described above |
 | Enabled APIs | Cloud Resource Manager, IAM, IAM Credentials, Security Token Service | Required by the federation; left enabled on destroy |
-| Secret `grafana-admin-password` | Secret Manager | Admin password of Grafana, value added by hand, `prevent_destroy`. In the code, **not applied yet** |
-| Secret `arc-github-token` and the Secret Manager API | Secret Manager | GitHub token of the runner controller, value added by hand, `prevent_destroy`. In the code since [ADR-0016](adr/0016-external-secrets-operator.md), **not applied yet** (the counts above are those of 2026-10-23) |
+| Secret `grafana-admin-password` | Secret Manager | Admin password of Grafana, value added by hand, `prevent_destroy` |
+| Secret `arc-github-token` and the Secret Manager API | Secret Manager | GitHub token of the runner controller, value added by hand, `prevent_destroy` ([ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Secrets `arc-github-app-id`, `arc-github-app-installation-id`, `arc-github-app-private-key` | Secret Manager | GitHub App credentials of the runner controller, values added by hand, `prevent_destroy` (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Billing viewer of the instructor and budget | Billing account `015B95-C1627B-339E15` (free credits) | Managed as code; the bindings of the previous account `01A021-589B0D-8ED8BC` are only forgotten by Terraform, remove them by hand |
 
@@ -101,8 +126,9 @@ Created by hand, or by someone else, and not described by any code in this repos
 
 ### In both projects
 
-- **The project itself, its billing link and its human access.** Three team members are Owner. One
-  of them also holds *Project Mover* on dev.
+- **The project itself and its billing link.** The human access (team Owner, instructor Editor
+  and Billing Account Viewer) is managed as code in `infra/access/members.tf`. One team member also
+  holds *Project Mover* on dev, granted by hand.
 - **The state bucket** (`state_bucket_dev`, `state_bucket_prd`), created by hand before the first
   `init`, in `europe-west9`. Its properties are in [infra.md](infra.md#rules); creating one is
   described there.
@@ -111,29 +137,16 @@ Created by hand, or by someone else, and not described by any code in this repos
 
 ### Only in dev, found on 2026-10-23
 
-These were not created by this repository's Terraform. Who created them, and why, is not
-recorded: **Unknown, the team can answer**, and the answer belongs in the decisions log.
-
 - **A second federation, removed on 2026-10-23.** A pool `github-actions` and a service account
   `github-terraform-dev` (Compute Network Admin) had been created by hand in dev, next to the
   `github` pool of the access stack. The pipelines use the access stack's pool, which `auth-check`
   proves works in both projects, so both were deleted (a deleted pool or account can be restored
   for 30 days). Nothing outside the access stack now authenticates GitHub Actions.
-- **Firebase and related APIs**: Firebase, Firebase Hosting, Firebase Rules, Identity Toolkit,
-  App Engine, Datastore, FCM, Remote Config, and the service account `firebase-adminsdk-â€¦`. They
-  are the kind of services that [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and
-  [ADR-0009](adr/0009-firebase-hosting-and-discord-oauth.md) rely on, and may come from the spike
-  those ADRs ask for. Nothing in the code uses them yet.
-- **The instructor's access**: the instructor (`jeremie@jjaouen.com`) has the *Editor* role on both dev and prd, managed as code in `infra/access/members.tf`, and *Billing Account Viewer* on the billing account, granted by hand (see [infra.md](infra.md)).
-- **Team members access**: team members have the *Owner* role on both dev and prd, managed as code in `infra/access/members.tf`.
-- **Budget Alerts API** (`billingbudgets.googleapis.com`) is enabled in dev and prd. The budget of each project is created by `infra/access/budget.tf` and managed in the `access` stack with `prevent_destroy = true`. Both projects share the team billing account `015B95-C1627B-339E15`.
+- **The Firebase APIs and the `firebase-adminsdk-…` service account** found that day most likely
+  came from the spike of [ADR-0018](adr/0018-firebase-hosting-auth-and-rules-spike.md). Firebase (project, web app,
+  Authentication, Hosting site, Firestore rules) is now managed by the serverless stack
+  (`infra/serverless/firebase.tf`, `firestore_rules.tf`).
 
 ### Only in prd
 
 Nothing beyond the access stack, the state bucket and the human access listed above.
-
-## Not created yet
-
-- The GitHub Actions Runner Controller (ARC) Helm deployment (the GKE cluster and node pools are already provisioned in the foundation stack), the serverless components (Pub/Sub, API Gateway, functions,
-  Firestore, Secret Manager) and the monitoring. The Secret Manager API is not enabled in either
-  project.
