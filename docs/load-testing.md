@@ -1,6 +1,6 @@
 # Load Testing Runbook: Proving Serverless & Event Scalability (Issue #90)
 
-This runbook describes how to execute, monitor, and interpret load tests against the collaborative pixel canvas platform. It fulfills GitHub Issue **#90**, satisfies **Decision #66 ([ADR-0020](adr/0020-load-testing-tool-and-scenarios.md))**, and provides the practical protocol to demonstrate system scalability during the oral defense (**C08 §2**).
+This runbook describes how to execute, monitor, and interpret load tests against the collaborative pixel canvas platform. It fulfills GitHub Issue **#90**, satisfies **Decision #66 ([ADR-0020](adr/0020-load-testing-tool-and-scenarios.md))**, and gives the protocol to demonstrate the system's scalability on the dashboards.
 
 ---
 
@@ -173,25 +173,3 @@ Throughput (Pixels):  773.19 pixels/s
 | **HTTP 403 Forbidden** | Missing or expired OAuth Bearer token | Refresh authentication via Discord login or provide valid service token in `--token`. |
 | **Pub/Sub backlog not draining** | Worker concurrency saturated or worker crash | Check Cloud Logging with query: `resource.type="cloud_run_revision" textPayload:"error"` to inspect worker stack trace. |
 | **Messages appearing in DLQ** | Event schema mismatch or repeated worker failure (> 5 retries) | Inspect DLQ subscription. Use correlation ID from load report to find failed message trace in Cloud Logging. |
-
----
-
-## 7. Scaling Demonstration Script for the Oral Defense (C08 §2)
-
-During the oral presentation, follow this 3-minute sequence to prove scalability to the jury:
-
-1. **Step 1 (Context)**: Display the architecture diagram ([docs/architecture.md](architecture.md)) explaining the decoupled Gateway $\to$ Proxy $\to$ Pub/Sub $\to$ Worker pipeline.
-2. **Step 2 (Visual Baseline)**: Open the live web frontend canvas and the Cloud Monitoring application dashboard side-by-side. Point out that the queue is empty and the error rate is 0%.
-3. **Step 3 (Execute Burst)**:
-   - In terminal, run: `node tests/load/burst-load.mjs -c 15 -n 300 -b 9`
-   - Simultaneously, use the frontend canvas brush tool ($5\times 5$ or $9\times 9$) to draw directly on screen.
-4. **Step 4 (Live Dashboard Proof)**:
-   - Show the immediate jump in request count on the dashboard ($> 80\text{ req/s}$).
-   - Show the p95 latency staying flat ($< 150\text{ ms}$) thanks to asynchronous Pub/Sub delegation.
-   - Show the Pub/Sub queue depth rise temporarily to ~100–200 messages and drain back to 0 as workers scale out.
-   - Show the web canvas updating in real-time with all 2,700+ pixels without any browser refresh.
-5. **Step 5 (Log Trace Search)**: Copy one of the sample `correlationId` values printed in the load test report and paste it into Cloud Logging:
-   ```
-   jsonPayload.correlationId="trace-load-xxx"
-   ```
-   Show the single correlated journey from the proxy ingress log to the worker processing log.

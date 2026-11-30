@@ -1,7 +1,7 @@
 # Architecture (Issue #91)
 
 What runs where on Google Cloud, how the pieces talk to each other, and who may call what. Read it
-before the defense, or before you change a flow. Every name below is taken from the Terraform code
+before you change a flow. Every name below is taken from the Terraform code
 (`infra/access`, `infra/foundation`, `infra/serverless`), the workflows (`.github/workflows`) or the
 function sources (`app/functions/*`).
 

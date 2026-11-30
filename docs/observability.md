@@ -52,7 +52,7 @@ To verify alert triggers during testing:
 
 The platform includes an automated burst load testing tool to prove serverless scaling on Google Cloud Monitoring:
 - **Load Generator Script**: [tests/load/burst-load.mjs](../tests/load/burst-load.mjs)
-- **Detailed Runbook & Defense Script**: [docs/load-testing.md](load-testing.md)
+- **Detailed Runbook**: [docs/load-testing.md](load-testing.md)
 - **Architectural Decision**: [ADR-0020 (Load Testing Tool and Scenarios)](adr/0020-load-testing-tool-and-scenarios.md)
 
 Execute a quick dry-run:

@@ -2,7 +2,7 @@ name: runner-load-test
 
 # Starts a burst of jobs on the self-hosted runners, to show the runner node pool scaling out and
 # back in (issue #75). Started by hand only; each job just holds a runner for a few minutes.
-# The scenario and how to record the evidence are in docs/runner-autoscaling-demo.md.
+# Record the nodes and pods meanwhile with scripts/watch-runner-scaling.sh.
 on:
   workflow_dispatch:
     inputs:

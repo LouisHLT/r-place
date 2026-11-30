@@ -39,4 +39,4 @@ an idle pool shrinks to zero. The system pool stays at one small node.
   taken back while a job runs.
 - The GitHub token is not in Terraform: it comes from Secret Manager through External Secrets
   Operator ([ADR-0016](0016-external-secrets-operator.md)).
-- the scaling under load is demonstrated in runner-auto-scaling-demo.md
+- the scaling under load can be observed with the `runner-load-test` workflow

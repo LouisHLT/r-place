@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Records how many runner nodes and runner pods exist, every INTERVAL seconds, as CSV on the
-# terminal and in a file. It is the command-line evidence of the runner autoscaling demonstration
-# (docs/runner-autoscaling-demo.md). Stop it with Ctrl-C: it then prints the peaks.
+# terminal and in a file, to observe the runner node pool scaling while the runner-load-test
+# workflow runs. Stop it with Ctrl-C: it then prints the peaks.
 #
 # Usage: scripts/watch-runner-scaling.sh [interval-seconds] [output-file]
 # Needs kubectl credentials for the cluster (gcloud container clusters get-credentials ...).
