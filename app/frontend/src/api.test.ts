@@ -33,4 +33,34 @@ describe('Draw API Client & Distributed Tracing (Issue #76, #88)', () => {
     const client = new DrawApiClient('https://custom-gateway.cloud/api');
     assert.ok(client);
   });
+
+  it('says the gateway was not reached when a 200 answers instead of the 202 of the proxy', async () => {
+    const realFetch = globalThis.fetch;
+    // What Firebase Hosting answers to /api/draw: its SPA fallback, index.html with a 200.
+    globalThis.fetch = (async () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })) as typeof fetch;
+    try {
+      const result = await new DrawApiClient('/api').submitDraw([{ x: 1, y: 1, color: '#000000' }], 'tok');
+      assert.ok('error' in result);
+      assert.match(result.error, /HTTP 200/);
+      assert.match(result.error, /API Gateway was not reached/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
+});
+
+describe('Vite build-time configuration', () => {
+  // Vite inlines only the exact expression `import.meta.env`. Read through a variable that holds
+  // import.meta, the configuration is undefined in the production bundle:
+  // that sent the draws to Hosting and disabled Firestore in v1.0.0.
+  it('no source file reads import.meta through an alias', async () => {
+    const { readdirSync, readFileSync } = await import('node:fs');
+    const { join, dirname } = await import('node:path');
+    const { fileURLToPath } = await import('node:url');
+    const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
+    const offenders = readdirSync(src)
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
+      .filter((f) => /=\s*import\.meta\b(?!\.)/.test(readFileSync(join(src, f), 'utf8')));
+    assert.deepStrictEqual(offenders, []);
+  });
 });

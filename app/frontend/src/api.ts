@@ -53,8 +53,9 @@ export class DrawApiClient {
     if (baseUrl) {
       this.baseUrl = baseUrl;
     } else {
-      const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-      const envUrl = meta?.env?.VITE_API_GATEWAY_URL;
+      // Write `import.meta.env` in one piece: Vite inlines only that exact expression at build time.
+      // Read through a variable holding import.meta, it stays undefined in the bundle.
+      const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_GATEWAY_URL;
       this.baseUrl = envUrl || '/api';
     }
   }
@@ -113,6 +114,12 @@ export class DrawApiClient {
           error: json.error || 'Rate limit reached. Please wait a moment.',
           retryAfterSeconds: retryAfter ? parseInt(retryAfter, 10) : 5,
         };
+      }
+
+      if (response.ok) {
+        // A 2xx other than 202 is not the draw proxy: typically the Hosting SPA fallback answering
+        // index.html because the request did not reach the API Gateway.
+        return { error: `Unexpected answer from ${this.baseUrl}/draw (HTTP ${response.status}): the API Gateway was not reached.` };
       }
 
       const errJson = (await response.json().catch(() => ({}))) as { error?: string };

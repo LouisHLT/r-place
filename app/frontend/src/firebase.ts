@@ -18,9 +18,12 @@ let cachedInstance: FirebaseInstance | null = null;
 
 export function getFirebaseConfig(): Record<string, string> | null {
   // Vite environment variables or process.env fallback
-  const meta = import.meta as unknown as { env?: Record<string, string | undefined> };
-  const env = meta.env
-    ? meta.env
+  // Write `import.meta.env` in one piece: Vite inlines only that exact expression at build time.
+  // Read through a variable holding import.meta, it stays undefined in the bundle, and the app
+  // silently falls back to the local in-memory provider (no Firestore, nothing survives a reload).
+  const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
+  const env: Record<string, string | undefined> = viteEnv
+    ? viteEnv
     : (typeof process !== 'undefined' ? process.env : {});
 
   const projectId = env.VITE_FIREBASE_PROJECT_ID;
