@@ -1071,6 +1071,15 @@ kbd {
 
 @media (max-width: 1280px) {
   #stat-pixels-painted, #canvas-size { display: none; }
+
+  /* The corner inspector would overlap the dock: it floats above it, only while a pixel is selected. */
+  .hud-inspector {
+    right: 50%;
+    transform: translateX(50%);
+    bottom: 92px;
+    width: min(320px, calc(100vw - 16px));
+  }
+  .hud-inspector.is-empty { display: none; }
 }
 
 @media (max-width: 1024px) {
@@ -1079,14 +1088,6 @@ kbd {
   .hud-center .hud-divider, #btn-goto, #stream-status { display: none; }
   .btn-shortcuts-pill span { font-size: 0; }
   .btn-shortcuts-pill span::before { content: "?"; font-size: 13px; }
-
-  .hud-inspector {
-    right: 50%;
-    transform: translateX(50%);
-    bottom: 92px;
-    width: min(320px, calc(100vw - 16px));
-  }
-  .hud-inspector.is-empty { display: none; }
 
   /* The dock no longer fits beside it: drag and pinch navigate instead. */
   .hud-minimap { display: none; }
