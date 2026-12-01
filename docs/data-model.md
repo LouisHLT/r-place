@@ -36,7 +36,7 @@ Inverse mapping back to global coordinates:
 $$x = \text{chunkX} \times 64 + \text{localX}$$
 $$y = \text{chunkY} \times 64 + \text{localY}$$
 
-Implemented and tested in `app/common/src/coordinates.ts`.
+Implemented and tested in `app/common/src/canvas/coordinates.ts`.
 
 ---
 

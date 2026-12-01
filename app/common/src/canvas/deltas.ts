@@ -8,7 +8,7 @@
  * 3. Formatted to be read by authenticated Firestore onSnapshot listeners.
  */
 
-import { Pixel } from './types.js';
+import { Pixel } from '../model/types.js';
 
 /** Default TTL duration for delta documents: 5 minutes (300 seconds) */
 export const DEFAULT_DELTA_TTL_SECONDS = 300;

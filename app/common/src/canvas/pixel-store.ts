@@ -9,7 +9,7 @@
  * 4. Idempotency: Duplicate events with the same event ID are detected and safely skipped.
  */
 
-import { Pixel, ChunkDocument } from './types.js';
+import { Pixel, ChunkDocument } from '../model/types.js';
 import { CHUNK_SIZE, toChunkCoordinates } from './coordinates.js';
 import { normalizeColor, isValidColor } from './color.js';
 

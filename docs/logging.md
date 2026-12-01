@@ -44,7 +44,7 @@ The `StructuredLogger` automatically intercepts and redacts:
 - Values formatted as HTTP `Bearer <token>`.
 - Any raw secrets are replaced with `[REDACTED]`.
 
-This behavior is enforced by automated tests in `app/common/src/logger.test.ts`.
+This behavior is enforced by automated tests in `app/common/src/observability/logger.test.ts`.
 
 ---
 

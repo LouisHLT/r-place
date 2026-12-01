@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createDeltaDocument, isDeltaExpired, DEFAULT_DELTA_TTL_SECONDS } from './deltas.js';
-import { Pixel } from './types.js';
+import { Pixel } from '../model/types.js';
 
 test('createDeltaDocument generates document with unique ID, chunkId, pixels and TTL', () => {
   const pixels: Record<string, Pixel> = {
