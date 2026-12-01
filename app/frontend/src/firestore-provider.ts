@@ -10,6 +10,8 @@ import type {
   RealtimeSubscriptionProvider,
   ChunkUpdateCallback,
   SystemStateCallback,
+  RateLimitCallback,
+  ListenerErrorCallback,
   UnsubscribeCallback,
   ChunkPayload,
   RemotePixel,
@@ -27,18 +29,20 @@ export class FirestoreRealtimeProvider implements RealtimeSubscriptionProvider {
     this.auth = auth;
   }
 
-  public subscribe(chunkId: string, onUpdate: ChunkUpdateCallback): UnsubscribeCallback {
+  public subscribe(chunkId: string, onUpdate: ChunkUpdateCallback, onError?: ListenerErrorCallback): UnsubscribeCallback {
     const chunkRef = doc(this.firestore, 'chunks', chunkId);
 
     const unsubscribe = onSnapshot(
       chunkRef,
       (snapshot) => {
+        const coords = parseChunkId(chunkId);
         if (!snapshot.exists()) {
+          // Nothing drawn in this chunk yet (or deleted by an admin clear): an empty, loaded chunk.
+          onUpdate({ chunkId, chunkX: coords?.cx ?? 0, chunkY: coords?.cy ?? 0, pixels: {}, updatedAt: 0 });
           return;
         }
 
         const data = snapshot.data();
-        const coords = parseChunkId(chunkId);
         const chunkX = typeof data.chunkX === 'number' ? data.chunkX : (coords?.cx ?? 0);
         const chunkY = typeof data.chunkY === 'number' ? data.chunkY : (coords?.cy ?? 0);
         const epoch = typeof data.epoch === 'number' ? data.epoch : 1;
@@ -58,10 +62,37 @@ export class FirestoreRealtimeProvider implements RealtimeSubscriptionProvider {
       },
       (error) => {
         console.warn(`Firestore listener error on chunk ${chunkId}:`, error);
+        onError?.(error);
       }
     );
 
     return unsubscribe;
+  }
+
+  /**
+   * The rate-limit bucket of the signed-in user. The rules let a user read only their own document
+   * (`ratelimits/<discord id>` for the Firebase user `discord:<discord id>`).
+   */
+  public subscribeRateLimit(userId: string, onUpdate: RateLimitCallback): UnsubscribeCallback {
+    return onSnapshot(
+      doc(this.firestore, 'ratelimits', userId),
+      (snapshot) => {
+        if (!snapshot.exists()) {
+          onUpdate(null);
+          return;
+        }
+        const data = snapshot.data();
+        onUpdate({
+          ...(typeof data.tokens === 'number' ? { tokens: data.tokens } : {}),
+          ...(typeof data.lastRefill === 'number' ? { lastRefill: data.lastRefill } : {}),
+          ...(typeof data.overrideLimit === 'number' ? { overrideLimit: data.overrideLimit } : {}),
+        });
+      },
+      (error) => {
+        // Rules not deployed yet, or signed out: the browser keeps its own estimate.
+        console.warn('Firestore listener error on the rate-limit bucket:', error);
+      }
+    );
   }
 
   public subscribeSystemState(onUpdate: SystemStateCallback): UnsubscribeCallback {

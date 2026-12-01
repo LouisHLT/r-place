@@ -105,6 +105,62 @@ test('CanvasRenderer manages grid lines toggle state', () => {
   assert.equal(renderer.isGridLinesEnabled(), true);
 });
 
+test('a pending pixel shows until a snapshot carries the same colour', () => {
+  const renderer = new CanvasRenderer(createMockCanvas());
+  renderer.addPending([{ x: 70, y: 70, color: '#ff0000' }], 'me', 1000, 20_000);
+  assert.equal(renderer.getPixel(70, 70)?.pending, true);
+  assert.equal(renderer.getPendingCount(), 1);
+
+  // A snapshot of the chunk without the pixel (not processed yet): still pending.
+  renderer.replaceChunk(1, 1, []);
+  assert.equal(renderer.getPendingCount(), 1);
+
+  // The snapshot carrying it confirms it.
+  renderer.replaceChunk(1, 1, [{ lx: 6, ly: 6, color: '#FF0000', author: 'me', timestamp: 1001 }]);
+  assert.equal(renderer.getPendingCount(), 0);
+  assert.equal(renderer.getPixel(70, 70)?.pending, undefined);
+  assert.equal(renderer.getPixel(70, 70)?.color, '#FF0000');
+});
+
+test('a pending pixel never confirmed expires and disappears', () => {
+  const renderer = new CanvasRenderer(createMockCanvas());
+  renderer.replaceChunk(0, 0, []);
+  renderer.addPending([{ x: 1, y: 1, color: '#00ff00' }, { x: 2, y: 1, color: '#00ff00' }], 'me', 1000, 5000);
+
+  assert.equal(renderer.expirePending(5999), 0);
+  assert.equal(renderer.expirePending(6000), 2);
+  assert.equal(renderer.getPixel(1, 1), undefined);
+  assert.equal(renderer.getPixelColor(1, 1), '#ffffff');
+});
+
+test('a pending pixel of a chunk no longer listened to is removed but not counted as refused', () => {
+  const renderer = new CanvasRenderer(createMockCanvas());
+  renderer.addPending([{ x: 1, y: 1, color: '#00ff00' }], 'me', 0, 1000);
+  assert.equal(renderer.expirePending(1000, () => false), 0);
+  assert.equal(renderer.getPendingCount(), 0);
+});
+
+test('a batch refused by the API is dropped at once', () => {
+  const renderer = new CanvasRenderer(createMockCanvas());
+  const batch = [{ x: 3, y: 3, color: '#0000ff' }];
+  renderer.addPending(batch, 'me');
+  renderer.dropPending(batch);
+  assert.equal(renderer.getPendingCount(), 0);
+});
+
+test('chunks are loaded only once their snapshot arrived; reset forgets them', () => {
+  const renderer = new CanvasRenderer(createMockCanvas());
+  assert.equal(renderer.isChunkLoaded(2, 3), false);
+  renderer.replaceChunk(2, 3, []);
+  assert.equal(renderer.isChunkLoaded(2, 3), true);
+
+  renderer.clearAll(); // admin clear: still loaded, now empty
+  assert.equal(renderer.isChunkLoaded(2, 3), true);
+
+  renderer.reset(); // sign-out: nothing can be read any more
+  assert.equal(renderer.isChunkLoaded(2, 3), false);
+});
+
 test('CanvasRenderer getPixelColor returns painted color or blank canvas white (#ffffff)', () => {
   const canvas = createMockCanvas();
   const renderer = new CanvasRenderer(canvas);

@@ -8,7 +8,7 @@
     "dev": "node ./node_modules/vite/bin/vite.js",
     "build": "node ./node_modules/typescript/bin/tsc && node ./node_modules/vite/bin/vite.js build",
     "preview": "node ./node_modules/vite/bin/vite.js preview",
-    "test": "node ./node_modules/typescript/bin/tsc && node --test dist/viewport.test.js dist/brush.test.js dist/realtime.test.js dist/api.test.js dist/inspector.test.js dist/canvas.test.js dist/auth.test.js dist/rules.test.js dist/integration.test.js dist/minimap.test.js"
+    "test": "node ./node_modules/typescript/bin/tsc && node --test dist/viewport.test.js dist/brush.test.js dist/realtime.test.js dist/api.test.js dist/inspector.test.js dist/canvas.test.js dist/auth.test.js dist/rules.test.js dist/integration.test.js dist/minimap.test.js dist/tokens.test.js"
   },
   "dependencies": {
     "firebase": "^13.4.0"

@@ -11,6 +11,16 @@
     <!-- Canvas display -->
     <canvas id="viewport-canvas"></canvas>
 
+    <!-- Canvas state: sign-in needed, session connecting, loading (src/main.ts, updateCanvasOverlay) -->
+    <div id="canvas-overlay" class="canvas-overlay hidden" role="status" aria-live="polite">
+      <div class="canvas-overlay-card">
+        <span id="canvas-overlay-spinner" class="canvas-overlay-spinner hidden" aria-hidden="true"></span>
+        <p id="canvas-overlay-text" class="canvas-overlay-text"></p>
+        <button id="canvas-overlay-login" class="btn-discord hidden" type="button">Sign in with Discord</button>
+      </div>
+    </div>
+    <div id="canvas-hint" class="canvas-hint hidden" role="status">Zoom in to load the grey areas</div>
+
     <!-- Top Floating Navigation Bar (HUD) -->
     <header class="hud-top" id="hud-top">
       <div class="hud-brand">

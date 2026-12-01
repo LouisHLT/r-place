@@ -13,17 +13,27 @@ import {
   centerAtWorld,
   parseUrlHash,
   formatUrlHash,
+  getVisibleWorldBounds,
   ViewportState,
 } from './viewport.js';
 import { CanvasRenderer } from './canvas.js';
 import { Minimap } from './minimap.js';
 import { getBrushPixels, validateBrushStroke, BRUSH_PIXEL_COUNTS, BrushSize } from './brush.js';
-import { RealtimeManager, SystemState } from './realtime.js';
+import { RealtimeManager, SystemState, MAX_VIEWPORT_CHUNKS, CHUNK_SIZE } from './realtime.js';
 import { createRealtimeProvider } from './firestore-provider.js';
-import { authenticateFirebase, getFirebaseIdToken, onFirebaseSignIn } from './firebase.js';
+import { ensureFirebaseSession, getFirebaseIdToken, isFirebaseEnabled, onFirebaseUserChange } from './firebase.js';
 import { authManager, UserProfile } from './auth.js';
 import { drawApiClient } from './api.js';
 import { formatPixelInspection } from './inspector.js';
+import {
+  TokenBucket,
+  availableTokens,
+  bucketFromDoc,
+  consumeTokens,
+  fullBucket,
+  refundTokens,
+  secondsUntilAvailable,
+} from './tokens.js';
 
 // 16 Standard Palette Colors
 const PALETTE_COLORS = [
@@ -49,15 +59,21 @@ try {
   userPixelsCount = 0;
 }
 
-// Rate Limit Token Bucket State (20 tokens max, refills continuously)
-let userTokens = 20;
-const MAX_TOKENS = 20;
-let lastRefillTime = Date.now();
+// Drawing budget: the worker's bucket (`ratelimits/{userId}`), read live once signed in (tokens.ts).
+let bucket: TokenBucket = fullBucket(Date.now());
+
+// Firestore is only readable by a signed-in user: until then, nothing is listened to.
+const firebaseEnabled = isFirebaseEnabled();
+let firebaseUid: string | null = null;
+let stopRateLimitListener: (() => void) | null = null;
+let listenerRefused = false;
 
 // DOM Elements
 const canvas = document.getElementById('viewport-canvas') as HTMLCanvasElement;
 const renderer = new CanvasRenderer(canvas);
-let viewport: ViewportState = createDefaultViewport(window.innerWidth, window.innerHeight);
+// Device pixels, like the canvas backing store (resizeCanvas): the view starts centred on HiDPI too.
+const initialDpr = window.devicePixelRatio || 1;
+let viewport: ViewportState = createDefaultViewport(window.innerWidth * initialDpr, window.innerHeight * initialDpr);
 
 const coordDisplay = document.getElementById('coord-display') as HTMLElement;
 const zoomDisplay = document.getElementById('zoom-display') as HTMLElement;
@@ -117,6 +133,13 @@ const userDisplay = document.getElementById('user-display') as HTMLElement;
 const userName = document.getElementById('user-name') as HTMLElement;
 const btnLogout = document.getElementById('btn-logout') as HTMLButtonElement;
 
+// Canvas state overlay (sign-in, loading) and zoom hint
+const canvasOverlay = document.getElementById('canvas-overlay') as HTMLElement | null;
+const canvasOverlayText = document.getElementById('canvas-overlay-text') as HTMLElement | null;
+const canvasOverlayLogin = document.getElementById('canvas-overlay-login') as HTMLButtonElement | null;
+const canvasOverlaySpinner = document.getElementById('canvas-overlay-spinner') as HTMLElement | null;
+const canvasHint = document.getElementById('canvas-hint') as HTMLElement | null;
+
 // Inspector elements
 const inspectSwatch = document.getElementById('inspect-swatch') as HTMLElement | null;
 const inspectCoords = document.getElementById('inspect-coords') as HTMLElement;
@@ -139,20 +162,35 @@ const realtimeManager = new RealtimeManager(
   }
 );
 
+// Signed out, the rules refuse every read: open the listeners only once Firebase has a user.
+if (firebaseEnabled) {
+  realtimeManager.stop();
+}
+
+realtimeManager.onListenerError((error) => {
+  const code = (error as { code?: string } | null)?.code;
+  if (code === 'permission-denied' && !listenerRefused) {
+    listenerRefused = true;
+    updateCanvasOverlay();
+  }
+});
+
 // Subscribe to global system state (pause / resume / admin clear)
 realtimeManager.subscribeSystemState((state: SystemState) => {
   if (typeof state.epoch === 'number') {
     realtimeManager.setEpoch(state.epoch);
   }
 
+  // Toast only on a change, not on every update of config/system.
+  const wasPaused = isCanvasPaused;
   isCanvasPaused = state.paused;
   if (pauseBanner) {
-    if (isCanvasPaused) {
-      pauseBanner.classList.remove('hidden');
-      showToast('⏸️ Canvas is paused: edits are temporarily suspended.', 'error');
-    } else {
-      pauseBanner.classList.add('hidden');
-    }
+    pauseBanner.classList.toggle('hidden', !isCanvasPaused);
+  }
+  if (isCanvasPaused && !wasPaused) {
+    showToast('⏸️ Canvas is paused: edits are temporarily suspended.', 'error');
+  } else if (!isCanvasPaused && wasPaused && systemStateInitialized) {
+    showToast('▶️ Drawing is allowed again.', 'success');
   }
 
   // Handle global grid reset (/admin clear): on initial load, record the last clear date without wiping the canvas.
@@ -171,9 +209,35 @@ realtimeManager.subscribeSystemState((state: SystemState) => {
   }
 });
 
-// The Firestore rules only serve signed-in users: listeners opened before the sign-in were refused
-// and stopped. Re-open them as soon as Firebase has a user (login, or session restored on reload).
-onFirebaseSignIn(() => realtimeManager.restart(viewport));
+// The Firestore rules only serve signed-in users. Open the listeners as soon as Firebase has a user
+// (login, or session restored on reload), close them and forget the canvas on sign-out.
+onFirebaseUserChange((uid) => {
+  firebaseUid = uid;
+  listenerRefused = false;
+  stopRateLimitListener?.();
+  stopRateLimitListener = null;
+  bucket = fullBucket(Date.now());
+
+  if (uid) {
+    realtimeManager.restart(viewport);
+    const discordId = /^discord:(\d+)$/.exec(uid)?.[1];
+    if (discordId) {
+      stopRateLimitListener = realtimeManager.subscribeRateLimit(discordId, (doc) => {
+        bucket = bucketFromDoc(doc, Date.now());
+        updateTokensDisplay();
+        updateBrushHint();
+      });
+    }
+  } else {
+    realtimeManager.stop();
+    renderer.reset();
+    systemStateInitialized = false;
+    clearInspect();
+  }
+  updateTokensDisplay();
+  updateCanvasOverlay();
+  requestRender();
+});
 
 // Minimap Radar Initialization
 let minimap: Minimap | null = null;
@@ -207,30 +271,69 @@ function syncUrlHash(): void {
 }
 
 function updateTokensDisplay(): void {
-  const now = Date.now();
-  const elapsed = now - lastRefillTime;
-  if (elapsed >= 3000) {
-    const refilled = Math.floor(elapsed / 3000);
-    userTokens = Math.min(MAX_TOKENS, userTokens + refilled);
-    lastRefillTime = now - (elapsed % 3000);
-  }
+  const available = availableTokens(bucket, Date.now());
   if (tokensDisplay) {
-    tokensDisplay.textContent = `🪙 ${Math.floor(userTokens)}/${MAX_TOKENS}`;
+    tokensDisplay.textContent = `🪙 ${Math.floor(available)}/${bucket.limit}`;
   }
   if (tokenProgressFill) {
-    if (userTokens >= MAX_TOKENS) {
-      tokenProgressFill.style.width = '100%';
-      tokenProgressFill.classList.remove('empty');
+    // Full bar when the bucket is full, otherwise the progress towards the next token.
+    const progress = available >= bucket.limit ? 1 : available - Math.floor(available);
+    tokenProgressFill.style.width = `${Math.floor(progress * 100)}%`;
+    tokenProgressFill.classList.toggle('empty', available < 1);
+  }
+}
+
+/**
+ * What the canvas area shows on top of the grid:
+ * - signed out (real Firestore only): the canvas cannot be read, ask to sign in;
+ * - signed in but Firebase session not ready yet: "connecting";
+ * - listeners refused: the session is no longer accepted, ask to sign in again;
+ * - nothing of the visible area loaded yet: "loading" (grey chunks are areas still loading);
+ * - zoomed out beyond the listened area: a hint to zoom in.
+ */
+function updateCanvasOverlay(): void {
+  if (!canvasOverlay || !canvasOverlayText) return;
+
+  let message: string | null = null;
+  let showLogin = false;
+  let showSpinner = false;
+
+  if (firebaseEnabled && !firebaseUid) {
+    if (authManager.isAuthenticated()) {
+      message = 'Connecting your session…';
+      showSpinner = true;
     } else {
-      const progressPercent = Math.min(100, Math.floor(((now - lastRefillTime) / 3000) * 100));
-      tokenProgressFill.style.width = `${progressPercent}%`;
-      if (userTokens < 1) {
-        tokenProgressFill.classList.add('empty');
-      } else {
-        tokenProgressFill.classList.remove('empty');
-      }
+      message = 'Sign in with Discord to see the canvas live and paint on it.';
+      showLogin = true;
+    }
+  } else if (listenerRefused) {
+    message = 'The canvas could not be read: your session is no longer accepted. Sign in again.';
+    showLogin = true;
+  } else if (realtimeManager.isActive()) {
+    const listened = realtimeManager.getActiveSubscriptionCount();
+    if (listened > 0 && realtimeManager.getLoadingChunkCount() === listened) {
+      message = 'Loading the canvas…';
+      showSpinner = true;
     }
   }
+
+  canvasOverlay.classList.toggle('hidden', message === null);
+  canvasOverlayText.textContent = message ?? '';
+  canvasOverlayLogin?.classList.toggle('hidden', !showLogin);
+  canvasOverlaySpinner?.classList.toggle('hidden', !showSpinner);
+
+  if (canvasHint) {
+    canvasHint.classList.toggle('hidden', message !== null || !isViewportTruncated());
+  }
+}
+
+/** True when more chunks are visible than are listened to (zoomed far out). */
+function isViewportTruncated(): boolean {
+  const bounds = getVisibleWorldBounds(viewport);
+  const clampChunk = (value: number) => Math.max(0, Math.min(156, Math.floor(value / CHUNK_SIZE)));
+  const columns = clampChunk(bounds.maxX) - clampChunk(bounds.minX) + 1;
+  const rows = clampChunk(bounds.maxY) - clampChunk(bounds.minY) + 1;
+  return columns * rows > MAX_VIEWPORT_CHUNKS;
 }
 
 const activeToastTimers = new Map<HTMLElement, number>();
@@ -326,13 +429,26 @@ function resizeCanvas(): void {
   requestRender();
 }
 
+// At most one frame per display refresh, however many pointer moves or snapshots arrive in between.
+let renderScheduled = false;
+
 function requestRender(): void {
+  if (renderScheduled) return;
+  renderScheduled = true;
+  window.requestAnimationFrame(() => {
+    renderScheduled = false;
+    renderNow();
+  });
+}
+
+function renderNow(): void {
   renderer.render(viewport);
   if (minimap) {
     minimap.render(viewport, renderer);
   }
   zoomDisplay.textContent = `${Math.round(viewport.zoom * 100)}%`;
   updateTokensDisplay();
+  updateCanvasOverlay();
 }
 
 // Build Palette UI & Recent Colors
@@ -445,8 +561,8 @@ function rgbToHex(rgbStr: string): string {
 function updateBrushHint(): void {
   if (!brushHint) return;
   const count = BRUSH_PIXEL_COUNTS[currentBrushSize] || 1;
-  if (count > MAX_TOKENS) {
-    brushHint.textContent = `${count} pixels / stroke ⚠️ (Exceeds max capacity of ${MAX_TOKENS})`;
+  if (count > bucket.limit) {
+    brushHint.textContent = `${count} pixels / stroke ⚠️ (Exceeds max capacity of ${bucket.limit})`;
     brushHint.classList.add('warning');
   } else {
     brushHint.textContent = `${count} pixel${count > 1 ? 's' : ''} / stroke (${count} token${count > 1 ? 's' : ''})`;
@@ -671,21 +787,31 @@ authManager.onAuthStateChanged((user: UserProfile | null) => {
     userDisplay.classList.remove('hidden');
     userName.textContent = user.username;
     // No toast here: this also runs when the session is restored on every reload.
-    const token = authManager.getSessionToken();
-    if (token) {
-      void authenticateFirebase(token);
-    }
+    void ensureFirebaseSession(user.id, authManager.getSessionToken()).then((ok) => {
+      if (!ok && authManager.getCurrentUser()?.id === user.id) {
+        // The saved Firebase session is gone and the login token has expired: sign in again.
+        authManager.logout();
+        showToast('Your session has expired: sign in with Discord again.', 'warning');
+      }
+    });
   } else {
     btnDiscordLogin.classList.remove('hidden');
     userDisplay.classList.add('hidden');
     userName.textContent = '';
   }
+  updateCanvasOverlay();
 });
 
-btnDiscordLogin.addEventListener('click', () => {
+function startDiscordLogin(): void {
   // Real Discord OAuth2 when the app ID is configured at build time; simulated login in local dev only.
   const discordClientId = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_DISCORD_CLIENT_ID;
   authManager.loginWithDiscord(discordClientId || undefined);
+}
+
+btnDiscordLogin.addEventListener('click', startDiscordLogin);
+canvasOverlayLogin?.addEventListener('click', () => {
+  if (authManager.isAuthenticated()) authManager.logout();
+  startDiscordLogin();
 });
 
 btnLogout.addEventListener('click', () => {
@@ -714,7 +840,10 @@ if (typeof window !== 'undefined' && window.location.search) {
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   const dpr = window.devicePixelRatio || 1;
-  const factor = e.deltaY < 0 ? 1.25 : 0.8;
+  // Proportional to the scroll distance: a mouse notch zooms about 1.25x, a trackpad zooms smoothly
+  // instead of jumping 1.25x on each of its many small events.
+  const deltaPx = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaMode === 2 ? e.deltaY * 400 : e.deltaY;
+  const factor = Math.max(0.5, Math.min(2, Math.exp(-deltaPx * 0.0022)));
   viewport = zoomAtPoint(e.clientX * dpr, e.clientY * dpr, factor, viewport);
   realtimeManager.updateViewport(viewport);
   requestRender();
@@ -967,11 +1096,29 @@ async function handleDraw(screenX: number, screenY: number): Promise<void> {
     return;
   }
 
-  updateTokensDisplay();
   const batch = getBrushPixels(world.x, world.y, currentBrushSize, currentColor);
   if (batch.length === 0) return;
 
-  const validation = validateBrushStroke(batch.length, userTokens, MAX_TOKENS, isCanvasPaused);
+  // Nothing is queued offline: a pixel shown but never sent would vanish on the next reload.
+  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+    showToast('⚠️ You are offline: the pixel was not sent.', 'error');
+    return;
+  }
+
+  if (firebaseEnabled && !firebaseUid) {
+    showToast(authManager.isAuthenticated() ? 'Connecting your session… try again in a moment.' : 'Sign in with Discord to draw.', 'error');
+    return;
+  }
+
+  const now = Date.now();
+  const available = availableTokens(bucket, now);
+  const validation = validateBrushStroke(
+    batch.length,
+    available,
+    bucket.limit,
+    isCanvasPaused,
+    secondsUntilAvailable(bucket, batch.length, now)
+  );
   if (!validation.allowed) {
     showToast(validation.message || 'Unable to perform action.', 'error');
     return;
@@ -984,30 +1131,41 @@ async function handleDraw(screenX: number, screenY: number): Promise<void> {
     return;
   }
 
-  userTokens -= batch.length;
+  bucket = consumeTokens(bucket, batch.length, now);
   updateTokensDisplay();
 
-  const user = authManager.getCurrentUser();
-  const author = user?.username || 'Anonymous';
+  const author = authManager.getCurrentUser()?.username || 'Anonymous';
 
-  // 1. Optimistic local rendering
-  renderer.applyBatch(batch, author);
+  // 1. Shown at once, half transparent: pending until a chunk snapshot carries it, removed if it never
+  //    does (rate limit, pause or error on the worker, which answers the browser nothing).
+  renderer.addPending(batch, author, now);
   requestRender();
   addRecentColor(currentColor);
-  updateUserPixelsCount(batch.length);
 
-  // 2. Broadcast via local provider
+  // 2. Local in-memory provider only (no Firebase): echoes the draw like the worker would.
   void realtimeManager.publishDraw(batch, author);
 
-  // 3. Dispatch to Web Draw Proxy backend pipeline
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
-    showToast('⚠️ Offline: pixel drawn locally, will sync when reconnected.', 'warning');
-    return;
-  }
-
+  // 3. Web Draw Proxy -> Pub/Sub -> worker. 202 only means "queued", not "drawn".
   const result = await drawApiClient.submitDraw(batch, token ?? undefined);
   if ('error' in result && result.error) {
+    renderer.dropPending(batch);
+    bucket = refundTokens(bucket, batch.length, Date.now());
+    updateTokensDisplay();
+    requestRender();
     showToast(result.error, 'error');
+    return;
+  }
+  updateUserPixelsCount(batch.length);
+}
+
+/** Removes the pixels the server never applied, and says so. */
+function expirePendingPixels(): void {
+  const before = renderer.getPendingCount();
+  const removed = renderer.expirePending(Date.now(), (cx, cy) => realtimeManager.isListening(cx, cy));
+  if (renderer.getPendingCount() !== before) requestRender();
+  if (removed > 0) {
+    const reason = isCanvasPaused ? 'the canvas is paused' : 'rate limit reached or server error';
+    showToast(`${removed} pixel${removed > 1 ? 's were' : ' was'} not applied by the server (${reason}) and removed.`, 'warning');
   }
 }
 
@@ -1109,7 +1267,14 @@ if (typeof window !== 'undefined') {
   updateTokensDisplay();
   updateBrushHint();
   updateNetworkStatus();
+  updateCanvasOverlay();
   if (statPixelsPainted) {
     statPixelsPainted.textContent = `🎯 ${userPixelsCount} px`;
   }
+  // UI clock only (no network): refills the token gauge and removes the pixels never confirmed.
+  // The canvas itself is only updated by Firestore snapshots, never by polling.
+  window.setInterval(() => {
+    updateTokensDisplay();
+    expirePendingPixels();
+  }, 500);
 }

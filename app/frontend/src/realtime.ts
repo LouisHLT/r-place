@@ -6,17 +6,22 @@
  * 1. ZERO polling: no setInterval or manual refresh loops.
  * 2. Only listens to chunks intersecting the active viewport.
  * 3. Immediately unsubscribes from chunks that leave the viewport.
- * 4. Applies incoming deltas in place on the CanvasRenderer.
- * 5. Listens to global system state (pause, clear).
+ * 4. Each snapshot is the full state of its chunk: it replaces the chunk on the CanvasRenderer, and a
+ *    chunk with no document yet is delivered as an empty chunk, so the renderer knows it is loaded.
+ * 5. Listens to global system state (pause, clear) and to the user's own rate-limit bucket.
  */
 
 import { ViewportState, getVisibleWorldBounds } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
+import { CanvasRenderer, CHUNK_SIZE, type ChunkPixel } from './canvas.js';
 import { DrawnPixel } from './brush.js';
 
-export const CHUNK_SIZE = 64;
+export { CHUNK_SIZE };
 export const MAX_CHUNK_INDEX = 156; // floor((10000 - 1) / 64)
-export const MAX_VIEWPORT_CHUNKS = 64; // Safety limit to avoid exhausting listener connections when zoomed far out
+/**
+ * Most chunks listened to at once. One document listener per chunk; beyond this (zoomed far out) the
+ * chunks closest to the centre are loaded and the others stay grey until the user zooms in.
+ */
+export const MAX_VIEWPORT_CHUNKS = 400;
 
 export interface RemotePixel {
   color: string;
@@ -40,13 +45,23 @@ export interface SystemState {
   updatedAt?: number;
 }
 
+/** The `ratelimits/{discordUserId}` document of the signed-in user, as the worker writes it. */
+export interface RateLimitDoc {
+  tokens?: number;
+  lastRefill?: number;
+  overrideLimit?: number;
+}
+
 export type ChunkUpdateCallback = (payload: ChunkPayload) => void;
 export type SystemStateCallback = (state: SystemState) => void;
+export type RateLimitCallback = (doc: RateLimitDoc | null) => void;
+export type ListenerErrorCallback = (error: unknown) => void;
 export type UnsubscribeCallback = () => void;
 
 export interface RealtimeSubscriptionProvider {
-  subscribe(chunkId: string, onUpdate: ChunkUpdateCallback): UnsubscribeCallback;
+  subscribe(chunkId: string, onUpdate: ChunkUpdateCallback, onError?: ListenerErrorCallback): UnsubscribeCallback;
   subscribeSystemState?(onUpdate: SystemStateCallback): UnsubscribeCallback;
+  subscribeRateLimit?(userId: string, onUpdate: RateLimitCallback): UnsubscribeCallback;
   publishDraw?(batch: DrawnPixel[], author: string): Promise<boolean>;
 }
 
@@ -109,6 +124,9 @@ export class RealtimeManager {
   private systemUnsubscribe: UnsubscribeCallback | null = null;
   private currentEpoch = 1;
   private systemCallback: SystemStateCallback | null = null;
+  private listenerErrorCallback: ListenerErrorCallback | null = null;
+  /** False while the user may not read (signed out): no listener is opened, they would be refused. */
+  private active = true;
 
   constructor(
     provider: RealtimeSubscriptionProvider,
@@ -122,11 +140,17 @@ export class RealtimeManager {
     this.onSubscriptionsChanged = onSubscriptionsChanged;
   }
 
+  /** Called when a chunk listener fails (for example refused by the Firestore rules). */
+  public onListenerError(callback: ListenerErrorCallback): void {
+    this.listenerErrorCallback = callback;
+  }
+
   /**
    * Called whenever the viewport moves (pan or zoom).
    * Diffs currently active subscriptions with new visible chunks.
    */
   public updateViewport(viewport: ViewportState): void {
+    if (!this.active) return;
     const visibleChunkIds = new Set(getVisibleChunkIds(viewport));
 
     // 1. Unsubscribe from chunks no longer visible
@@ -140,9 +164,11 @@ export class RealtimeManager {
     // 2. Subscribe to newly visible chunks
     for (const chunkId of visibleChunkIds) {
       if (!this.activeSubscriptions.has(chunkId)) {
-        const unsubscribe = this.provider.subscribe(chunkId, (payload) => {
-          this.handleChunkUpdate(payload);
-        });
+        const unsubscribe = this.provider.subscribe(
+          chunkId,
+          (payload) => this.handleChunkUpdate(payload),
+          (error) => this.listenerErrorCallback?.(error)
+        );
         this.activeSubscriptions.set(chunkId, unsubscribe);
       }
     }
@@ -162,33 +188,42 @@ export class RealtimeManager {
   }
 
   /**
-   * Applies deltas in place from a push update.
+   * Applies a chunk snapshot: it replaces the whole chunk (pixels removed on the server disappear
+   * here too) and confirms the pending pixels it now carries. A chunk of an older epoch (before an
+   * admin clear) counts as empty.
    */
   public handleChunkUpdate(payload: ChunkPayload): void {
-    if (payload.epoch !== undefined && payload.epoch < this.currentEpoch) {
-      return;
-    }
-    const { chunkX, chunkY, pixels } = payload;
-    let modified = false;
+    const stale = payload.epoch !== undefined && payload.epoch < this.currentEpoch;
+    const pixels: ChunkPixel[] = [];
 
-    for (const [key, meta] of Object.entries(pixels)) {
-      const commaIdx = key.indexOf(',');
-      if (commaIdx === -1) continue;
-      const lx = parseInt(key.substring(0, commaIdx), 10);
-      const ly = parseInt(key.substring(commaIdx + 1), 10);
-
-      if (Number.isNaN(lx) || Number.isNaN(ly)) continue;
-
-      const gx = chunkX * CHUNK_SIZE + lx;
-      const gy = chunkY * CHUNK_SIZE + ly;
-
-      this.renderer.setPixel(gx, gy, meta.color, meta.author, meta.timestamp);
-      modified = true;
+    if (!stale) {
+      for (const [key, meta] of Object.entries(payload.pixels)) {
+        const commaIdx = key.indexOf(',');
+        if (commaIdx === -1) continue;
+        const lx = parseInt(key.substring(0, commaIdx), 10);
+        const ly = parseInt(key.substring(commaIdx + 1), 10);
+        if (Number.isNaN(lx) || Number.isNaN(ly)) continue;
+        pixels.push({ lx, ly, color: meta.color, author: meta.author, timestamp: meta.timestamp });
+      }
     }
 
-    if (modified) {
-      this.onRequestRender();
+    this.renderer.replaceChunk(payload.chunkX, payload.chunkY, pixels);
+    this.onRequestRender();
+  }
+
+  /** True while the chunk is listened to (its snapshots arrive). */
+  public isListening(cx: number, cy: number): boolean {
+    return this.activeSubscriptions.has(`chunk_${cx}_${cy}`);
+  }
+
+  /** Number of listened chunks whose first snapshot has not arrived yet. */
+  public getLoadingChunkCount(): number {
+    let loading = 0;
+    for (const chunkId of this.activeSubscriptions.keys()) {
+      const coords = parseChunkId(chunkId);
+      if (coords && !this.renderer.isChunkLoaded(coords.cx, coords.cy)) loading++;
     }
+    return loading;
   }
 
   /**
@@ -196,13 +231,25 @@ export class RealtimeManager {
    */
   public subscribeSystemState(onUpdate: SystemStateCallback): UnsubscribeCallback {
     this.systemCallback = onUpdate;
-    if (this.systemUnsubscribe) this.systemUnsubscribe();
+    if (this.systemUnsubscribe) {
+      this.systemUnsubscribe();
+      this.systemUnsubscribe = null;
+    }
+    if (!this.active) {
+      return () => {};
+    }
     if (this.provider.subscribeSystemState) {
       this.systemUnsubscribe = this.provider.subscribeSystemState(onUpdate);
       return this.systemUnsubscribe;
     }
     onUpdate({ paused: false });
     return () => {};
+  }
+
+  /** Listens to the rate-limit bucket of one user (`ratelimits/{userId}`), when the provider can. */
+  public subscribeRateLimit(userId: string, onUpdate: RateLimitCallback): UnsubscribeCallback {
+    if (!this.provider.subscribeRateLimit) return () => {};
+    return this.provider.subscribeRateLimit(userId, onUpdate);
   }
 
   /**
@@ -213,6 +260,7 @@ export class RealtimeManager {
    * be opened again once the user is signed in, or the canvas never updates in real time.
    */
   public restart(viewport: ViewportState): void {
+    this.active = true;
     for (const unsubscribe of this.activeSubscriptions.values()) {
       unsubscribe();
     }
@@ -221,6 +269,26 @@ export class RealtimeManager {
       this.subscribeSystemState(this.systemCallback);
     }
     this.updateViewport(viewport);
+  }
+
+  /** Closes every listener and opens none until `restart` (signed out: reads would be refused). */
+  public stop(): void {
+    this.active = false;
+    for (const unsubscribe of this.activeSubscriptions.values()) {
+      unsubscribe();
+    }
+    this.activeSubscriptions.clear();
+    if (this.systemUnsubscribe) {
+      this.systemUnsubscribe();
+      this.systemUnsubscribe = null;
+    }
+    if (this.onSubscriptionsChanged) {
+      this.onSubscriptionsChanged(0);
+    }
+  }
+
+  public isActive(): boolean {
+    return this.active;
   }
 
   /**
@@ -273,19 +341,16 @@ export class MockRealtimeProvider implements RealtimeSubscriptionProvider {
     const set = this.listeners.get(chunkId)!;
     set.add(onUpdate);
 
-    // Initial snapshot push if chunk has pixels
-    const existing = this.chunkState.get(chunkId);
-    if (existing) {
-      const coords = parseChunkId(chunkId);
-      if (coords) {
-        onUpdate({
-          chunkId,
-          chunkX: coords.cx,
-          chunkY: coords.cy,
-          pixels: existing,
-          updatedAt: Date.now(),
-        });
-      }
+    // Initial snapshot, like Firestore: the full chunk, empty when nothing was drawn in it yet.
+    const coords = parseChunkId(chunkId);
+    if (coords) {
+      onUpdate({
+        chunkId,
+        chunkX: coords.cx,
+        chunkY: coords.cy,
+        pixels: { ...(this.chunkState.get(chunkId) ?? {}) },
+        updatedAt: Date.now(),
+      });
     }
 
     return () => {
@@ -335,11 +400,12 @@ export class MockRealtimeProvider implements RealtimeSubscriptionProvider {
 
     const listeners = this.listeners.get(chunkId);
     if (listeners && listeners.size > 0) {
+      // Like a Firestore snapshot: the full chunk, not only the pixel that changed.
       const payload: ChunkPayload = {
         chunkId,
         chunkX: cx,
         chunkY: cy,
-        pixels: { [`${lx},${ly}`]: chunk[`${lx},${ly}`]! },
+        pixels: { ...chunk },
         updatedAt: Date.now(),
       };
       for (const listener of listeners) {

@@ -29,10 +29,12 @@ service cloud.firestore {
       allow write: if false;
     }
 
-    // User rate-limit token bucket records
-    // Managed purely by server-side workers with Admin privileges; client access denied.
+    // User rate-limit token bucket records, written only by the worker.
+    // A signed-in user may read their own bucket (Firebase UID `discord:<id>`, document `<id>`), so the
+    // web page shows the real drawing budget; nobody reads anyone else's, and no client writes.
     match /ratelimits/{userId} {
-      allow read, write: if false;
+      allow read: if request.auth != null && request.auth.uid == 'discord:' + userId;
+      allow write: if false;
     }
   }
 }
