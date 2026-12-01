@@ -5,13 +5,13 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
     <meta name="theme-color" content="#090a0f" />
     <title>Pixel Canvas — Collaborative 10k × 10k Grid</title>
-    <link rel="stylesheet" href="./src/style.css" />
+    <link rel="stylesheet" href="./src/styles/index.css" />
   </head>
   <body>
     <!-- Canvas display -->
     <canvas id="viewport-canvas"></canvas>
 
-    <!-- Canvas state: sign-in needed, session connecting, loading (src/main.ts, updateCanvasOverlay) -->
+    <!-- Canvas state: sign-in needed, session connecting, loading (src/app/canvas-status.ts, src/ui/hud.ts) -->
     <div id="canvas-overlay" class="canvas-overlay hidden" role="status" aria-live="polite">
       <div class="canvas-overlay-card">
         <span id="canvas-overlay-spinner" class="canvas-overlay-spinner hidden" aria-hidden="true"></span>

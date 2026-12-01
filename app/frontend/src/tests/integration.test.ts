@@ -14,12 +14,13 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDefaultViewport, panViewport, CANVAS_SIZE } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
-import { RealtimeManager, MockRealtimeProvider, MAX_VIEWPORT_CHUNKS } from './realtime.js';
-import { AuthManager } from './auth.js';
-import { getBrushPixels, validateBrushStroke } from './brush.js';
-import { DrawApiClient } from './api.js';
+import { createDefaultViewport, panViewport, CANVAS_SIZE } from '../domain/viewport.js';
+import { CanvasRenderer } from '../render/canvas-renderer.js';
+import { RealtimeManager, MAX_VIEWPORT_CHUNKS } from '../realtime/realtime-manager.js';
+import { MockRealtimeProvider } from '../realtime/mock-provider.js';
+import { AuthManager } from '../services/auth.js';
+import { getBrushPixels, validateBrushStroke } from '../domain/brush.js';
+import { DrawApiClient } from '../services/api.js';
 
 // Polyfill minimal browser localStorage / sessionStorage and fetch
 const mockLocalStorage = new Map<string, string>();
@@ -59,7 +60,7 @@ function createMockCanvas(): HTMLCanvasElement {
   } as unknown as HTMLCanvasElement;
 }
 
-describe('Frontend End-to-End Integration Flow (Spike #78 & C07 Â§3.1â€“Â§3.6)', () => {
+describe('Frontend End-to-End Integration Flow (Spike #78 & C07 §3.1–§3.6)', () => {
   let renderer: CanvasRenderer;
   let realtimeProvider: MockRealtimeProvider;
   let realtimeManager: RealtimeManager;

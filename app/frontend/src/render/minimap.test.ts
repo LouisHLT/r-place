@@ -1,8 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Minimap } from './minimap.js';
-import { CanvasRenderer } from './canvas.js';
-import { createDefaultViewport } from './viewport.js';
+import { CanvasRenderer } from './canvas-renderer.js';
+import { createDefaultViewport } from '../domain/viewport.js';
 
 function createMockCanvas(): HTMLCanvasElement {
   const listeners: Record<string, Function[]> = {};

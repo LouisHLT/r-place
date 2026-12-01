@@ -3,7 +3,7 @@
  * Fulfills Issue #81 (C07 §3.3 & ADR-0008).
  * 
  * Guarantees:
- * 1. ZERO polling: no setInterval or manual refresh loops.
+ * 1. ZERO polling: the canvas only changes through pushed snapshots, never by a refresh loop.
  * 2. Only listens to chunks intersecting the active viewport.
  * 3. Immediately unsubscribes from chunks that leave the viewport.
  * 4. Each snapshot is the full state of its chunk: it replaces the chunk on the CanvasRenderer, and a
@@ -11,11 +11,13 @@
  * 5. Listens to global system state (pause, clear) and to the user's own rate-limit bucket.
  */
 
-import { ViewportState, getVisibleWorldBounds } from './viewport.js';
-import { CanvasRenderer, CHUNK_SIZE, type ChunkPixel } from './canvas.js';
-import { DrawnPixel } from './brush.js';
+import { ViewportState, getVisibleWorldBounds } from '../domain/viewport.js';
+import { CanvasRenderer, CHUNK_SIZE, type ChunkPixel } from '../render/canvas-renderer.js';
+import { DrawnPixel } from '../domain/brush.js';
+import type { RateLimitDoc } from '../domain/tokens.js';
 
 export { CHUNK_SIZE };
+export type { RateLimitDoc };
 export const MAX_CHUNK_INDEX = 156; // floor((10000 - 1) / 64)
 /**
  * Most chunks listened to at once. One document listener per chunk; beyond this (zoomed far out) the
@@ -43,13 +45,6 @@ export interface SystemState {
   epoch?: number;
   lastClearedAt?: number | null;
   updatedAt?: number;
-}
-
-/** The `ratelimits/{discordUserId}` document of the signed-in user, as the worker writes it. */
-export interface RateLimitDoc {
-  tokens?: number;
-  lastRefill?: number;
-  overrideLimit?: number;
 }
 
 export type ChunkUpdateCallback = (payload: ChunkPayload) => void;
@@ -321,103 +316,5 @@ export class RealtimeManager {
     if (this.onSubscriptionsChanged) {
       this.onSubscriptionsChanged(0);
     }
-  }
-}
-
-/**
- * In-memory Mock Provider for local testing, demo, and CI verification.
- * Allows simulating bidirectional real-time draws (e.g. Discord bot events) and system pause.
- */
-export class MockRealtimeProvider implements RealtimeSubscriptionProvider {
-  private listeners: Map<string, Set<ChunkUpdateCallback>> = new Map();
-  private chunkState: Map<string, Record<string, RemotePixel>> = new Map();
-  private systemState: SystemState = { paused: false };
-  private systemListeners: Set<SystemStateCallback> = new Set();
-
-  public subscribe(chunkId: string, onUpdate: ChunkUpdateCallback): UnsubscribeCallback {
-    if (!this.listeners.has(chunkId)) {
-      this.listeners.set(chunkId, new Set());
-    }
-    const set = this.listeners.get(chunkId)!;
-    set.add(onUpdate);
-
-    // Initial snapshot, like Firestore: the full chunk, empty when nothing was drawn in it yet.
-    const coords = parseChunkId(chunkId);
-    if (coords) {
-      onUpdate({
-        chunkId,
-        chunkX: coords.cx,
-        chunkY: coords.cy,
-        pixels: { ...(this.chunkState.get(chunkId) ?? {}) },
-        updatedAt: Date.now(),
-      });
-    }
-
-    return () => {
-      set.delete(onUpdate);
-      if (set.size === 0) {
-        this.listeners.delete(chunkId);
-      }
-    };
-  }
-
-  public subscribeSystemState(onUpdate: SystemStateCallback): UnsubscribeCallback {
-    this.systemListeners.add(onUpdate);
-    onUpdate(this.systemState);
-    return () => {
-      this.systemListeners.delete(onUpdate);
-    };
-  }
-
-  public setSystemState(state: Partial<SystemState>): void {
-    this.systemState = { ...this.systemState, ...state };
-    for (const listener of this.systemListeners) {
-      listener(this.systemState);
-    }
-  }
-
-  /**
-   * Simulates a pixel draw arriving from an external source (such as Discord bot or another user).
-   */
-  public simulateExternalDraw(x: number, y: number, color: string, author: string): void {
-    const cx = Math.floor(x / CHUNK_SIZE);
-    const cy = Math.floor(y / CHUNK_SIZE);
-    const lx = x % CHUNK_SIZE;
-    const ly = y % CHUNK_SIZE;
-    const chunkId = `chunk_${cx}_${cy}`;
-
-    let chunk = this.chunkState.get(chunkId);
-    if (!chunk) {
-      chunk = {};
-      this.chunkState.set(chunkId, chunk);
-    }
-
-    chunk[`${lx},${ly}`] = {
-      color,
-      author,
-      timestamp: Date.now(),
-    };
-
-    const listeners = this.listeners.get(chunkId);
-    if (listeners && listeners.size > 0) {
-      // Like a Firestore snapshot: the full chunk, not only the pixel that changed.
-      const payload: ChunkPayload = {
-        chunkId,
-        chunkX: cx,
-        chunkY: cy,
-        pixels: { ...chunk },
-        updatedAt: Date.now(),
-      };
-      for (const listener of listeners) {
-        listener(payload);
-      }
-    }
-  }
-
-  public async publishDraw(batch: DrawnPixel[], author: string): Promise<boolean> {
-    for (const p of batch) {
-      this.simulateExternalDraw(p.x, p.y, p.color, author);
-    }
-    return true;
   }
 }

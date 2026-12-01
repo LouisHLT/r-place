@@ -9,6 +9,7 @@
  */
 
 import { signOutFirebase } from './firebase.js';
+import { env } from '../config/env.js';
 
 export interface UserProfile {
   id: string;
@@ -145,7 +146,7 @@ export class AuthManager {
   public async handleOAuthReturn(
     code: string,
     state: string,
-    callbackUrl = `${(import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_GATEWAY_URL || '/api'}/auth/discord/callback`
+    callbackUrl = `${env.VITE_API_GATEWAY_URL || '/api'}/auth/discord/callback`
   ): Promise<OAuthExchangeResult> {
     // 1. Verify anti-CSRF state
     if (typeof sessionStorage !== 'undefined') {

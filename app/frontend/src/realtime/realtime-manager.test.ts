@@ -4,11 +4,11 @@ import {
   getVisibleChunkIds,
   parseChunkId,
   RealtimeManager,
-  MockRealtimeProvider,
   CHUNK_SIZE,
-} from './realtime.js';
-import { createDefaultViewport, ViewportState } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
+} from './realtime-manager.js';
+import { MockRealtimeProvider } from './mock-provider.js';
+import { createDefaultViewport, ViewportState } from '../domain/viewport.js';
+import { CanvasRenderer } from '../render/canvas-renderer.js';
 
 // Mock minimal Canvas 2D context for Node test environment
 class MockCanvasContext {

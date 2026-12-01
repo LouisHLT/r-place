@@ -8,7 +8,12 @@
  * also after a reload or a `/draw` on Discord. Without the document it starts from a full bucket.
  */
 
-import type { RateLimitDoc } from './realtime.js';
+/** The `ratelimits/{discordUserId}` document of the signed-in user, as the worker writes it. */
+export interface RateLimitDoc {
+  tokens?: number;
+  lastRefill?: number;
+  overrideLimit?: number;
+}
 
 /** Default of the worker (DEFAULT_PIXELS_PER_MINUTE). An admin may override it per user. */
 export const DEFAULT_PIXELS_PER_MINUTE = 20;

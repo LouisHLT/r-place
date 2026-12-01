@@ -1,0 +1,62 @@
+/* ==========================================================================
+   Modern & Ergonomic Design System: Collaborative Pixel Canvas (C07 §3)
+   Theme: Sleek Dark Glassmorphism (Figma / Linear / Discord inspired)
+   ========================================================================== */
+
+:root {
+  --bg-app: #090a0f;
+  --surface-card: rgba(18, 20, 29, 0.85);
+  --surface-card-hover: rgba(28, 31, 46, 0.92);
+  --surface-elevated: rgba(24, 27, 40, 0.95);
+  --border-subtle: rgba(255, 255, 255, 0.08);
+  --border-hover: rgba(255, 255, 255, 0.2);
+  --text-primary: #f1f3f9;
+  --text-secondary: #9aa1b2;
+  --text-muted: #62697b;
+  --color-brand: #06b6d4;
+  --color-primary: #10b981;
+  --color-discord: #5865f2;
+  --color-discord-hover: #4752c4;
+  --color-warning: #f59e0b;
+  --color-error: #ef4444;
+  --font-sans: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+}
+
+body, html {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  font-family: var(--font-sans);
+  background-color: var(--bg-app);
+  color: var(--text-primary);
+  -webkit-font-smoothing: antialiased;
+}
+
+/* ==========================================================================
+   Viewport Canvas
+   ========================================================================== */
+#viewport-canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  image-rendering: pixelated;
+  cursor: crosshair;
+  user-select: none;
+  touch-action: none;
+}
+
+/* Cursor of the active tool or gesture, set by src/ui/input.ts (data-cursor). */
+#viewport-canvas[data-cursor="grab"] { cursor: grab; }
+#viewport-canvas[data-cursor="grabbing"] { cursor: grabbing; }
+#viewport-canvas[data-cursor="pick"] { cursor: copy; }
+#viewport-canvas[data-cursor="inspect"] { cursor: help; }

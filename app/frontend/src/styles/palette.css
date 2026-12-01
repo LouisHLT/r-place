@@ -1,0 +1,133 @@
+/* ==========================================================================
+   Floating Color Palette Card (Popover)
+   ========================================================================== */
+.palette-popover {
+  position: absolute;
+  bottom: 84px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--surface-elevated);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 16px;
+  width: 320px;
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.6);
+  z-index: 25;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  animation: popover-fade 0.15s ease-out;
+}
+
+@keyframes popover-fade {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+
+.palette-popover-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+}
+
+.btn-close-mini {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+  padding: 2px 6px;
+  border-radius: 4px;
+}
+
+.btn-close-mini:hover {
+  color: var(--text-primary);
+}
+
+.palette-grid {
+  display: grid;
+  grid-template-columns: repeat(8, 1fr);
+  gap: 6px;
+}
+
+/* Each swatch carries its colour in --swatch-color (src/ui/palette-panel.ts). */
+.palette-color {
+  background-color: var(--swatch-color);
+  aspect-ratio: 1;
+  border-radius: 6px;
+  border: 2px solid transparent;
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.palette-color:hover {
+  transform: scale(1.15);
+  z-index: 2;
+}
+
+.palette-color.selected {
+  border-color: #ffffff;
+  box-shadow: 0 0 10px rgba(255, 255, 255, 0.7);
+  transform: scale(1.1);
+}
+
+.recent-colors-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border-subtle);
+}
+
+.section-sublabel {
+  font-size: 10px;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  font-weight: 600;
+  letter-spacing: 0.5px;
+}
+
+.recent-palette-grid {
+  display: flex;
+  gap: 6px;
+  min-height: 28px;
+  flex-wrap: wrap;
+}
+
+.recent-color-swatch {
+  background-color: var(--swatch-color);
+  width: 28px;
+  height: 28px;
+  border-radius: 6px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer;
+  transition: transform 0.12s ease, border-color 0.12s ease;
+}
+
+.recent-color-swatch:hover {
+  transform: scale(1.15);
+  border-color: #ffffff;
+}
+
+.recent-color-swatch.selected {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 8px rgba(6, 182, 212, 0.7);
+}
+
+.brush-hint-row {
+  font-size: 11px;
+  color: var(--text-muted);
+  text-align: center;
+}
+
+.brush-hint.warning {
+  color: var(--color-warning);
+  font-weight: 600;
+}

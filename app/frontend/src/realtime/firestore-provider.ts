@@ -15,10 +15,8 @@ import type {
   UnsubscribeCallback,
   ChunkPayload,
   RemotePixel,
-} from './realtime.js';
-import { parseChunkId } from './realtime.js';
-import { getFirebaseInstance } from './firebase.js';
-import { MockRealtimeProvider } from './realtime.js';
+} from './realtime-manager.js';
+import { parseChunkId } from './realtime-manager.js';
 
 export class FirestoreRealtimeProvider implements RealtimeSubscriptionProvider {
   private readonly firestore: Firestore;
@@ -121,17 +119,4 @@ export class FirestoreRealtimeProvider implements RealtimeSubscriptionProvider {
 
     return unsubscribe;
   }
-}
-
-/**
- * Factory function creating the appropriate provider:
- * - In production / cloud with Firebase config: uses native FirestoreRealtimeProvider.
- * - In local development / offline / test: uses MockRealtimeProvider.
- */
-export function createRealtimeProvider(): RealtimeSubscriptionProvider {
-  const firebase = getFirebaseInstance();
-  if (firebase) {
-    return new FirestoreRealtimeProvider(firebase.firestore, firebase.auth);
-  }
-  return new MockRealtimeProvider();
 }

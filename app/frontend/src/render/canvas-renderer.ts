@@ -13,25 +13,26 @@
  * (rate limit, pause, error): see `expirePending`.
  */
 
-import { ViewportState, getVisibleWorldBounds, worldToScreen, CANVAS_SIZE } from './viewport.js';
-import { DrawnPixel } from './brush.js';
+import { ViewportState, getVisibleWorldBounds, worldToScreen, CANVAS_SIZE } from '../domain/viewport.js';
+import { DrawnPixel } from '../domain/brush.js';
+import type { PixelMetadata } from '../domain/pixel.js';
+
+export type { PixelMetadata };
 
 export const CHUNK_SIZE = 64;
 /** How long a drawn pixel may wait for its confirmation by a snapshot before it is removed. */
 export const PENDING_TIMEOUT_MS = 20_000;
 
+/**
+ * Colours of the drawing surface. A 2D canvas is painted from code, not styled by CSS, so they live
+ * here, next to the code that paints them. The page around the canvas is styled in src/styles.
+ */
 const BACKGROUND_COLOR = '#18181b';
 const LOADED_COLOR = '#ffffff';
 const UNLOADED_COLOR = '#d4d4d8';
+const BORDER_COLOR = '#484852';
+const SELECTION_COLOR = '#06b6d4';
 const PENDING_ALPHA = 0.55;
-
-export interface PixelMetadata {
-  color: string;
-  author: string;
-  timestamp: number;
-  /** True while the pixel only exists in this browser, waiting for the server. */
-  pending?: boolean;
-}
 
 /** A pixel of a chunk snapshot, in chunk-local coordinates. */
 export interface ChunkPixel {
@@ -296,7 +297,7 @@ export class CanvasRenderer {
     }
 
     // 4. Border, grid on top of the pixels, selection reticle.
-    ctx.strokeStyle = '#484852';
+    ctx.strokeStyle = BORDER_COLOR;
     ctx.lineWidth = 1;
     ctx.strokeRect(origin.screenX, origin.screenY, canvasPx, canvasPx);
 
@@ -309,7 +310,7 @@ export class CanvasRenderer {
       if (x >= bounds.minX && x <= bounds.maxX && y >= bounds.minY && y <= bounds.maxY) {
         const pixelSize = Math.ceil(Math.max(1, viewport.zoom));
         const screen = worldToScreen(x, y, viewport);
-        ctx.strokeStyle = '#06b6d4';
+        ctx.strokeStyle = SELECTION_COLOR;
         ctx.lineWidth = Math.max(1.5, Math.min(3, viewport.zoom * 0.2));
         ctx.strokeRect(screen.screenX - 1, screen.screenY - 1, pixelSize + 2, pixelSize + 2);
       }

@@ -6,10 +6,11 @@ This document describes the reactive web frontend for the collaborative pixel ca
 
 ## 1. Overview & Technology Stack
 
-- **Stack**: TypeScript in strict mode (NodeNext, zero `any`), Vite bundler, HTML5 Canvas 2D.
-- **Location**: `app/frontend/`.
-- **Target Hosting**: Firebase Hosting / Static CDN (as decided in [ADR-0009](adr/0009-firebase-hosting-and-discord-oauth.md)).
-- **Cost**: **0 €** during development and testing. Runs entirely on `localhost:5173`.
+- **Stack**: TypeScript in strict mode (NodeNext, zero `any`), Vite bundler, HTML5 Canvas 2D, Firebase JS SDK (Firestore, Auth). No UI framework ([ADR-0017](adr/0017-frontend-stack-and-rendering.md)).
+- **Location**: `app/frontend/`. Code layered by role under `src/`: `domain/` (pure rules), `render/` (2D canvas), `realtime/` (Firestore listeners), `services/` (API Gateway, Discord, Firebase), `app/` (behaviour), `ui/` (DOM), `styles/` (one CSS file per component), with `main.ts` only wiring them. The tree and the dependency direction are in [app/frontend/README.md](../app/frontend/README.md#code-layout).
+- **Styling**: all in `src/styles/`; the TypeScript only toggles classes and passes runtime values as CSS custom properties (`--swatch-color`, `--pixel-color`, `--progress`) or `data-cursor`.
+- **Hosting**: the default Firebase Hosting site of each environment (`https://<project>.web.app`), deployed by each release ([ADR-0009](adr/0009-firebase-hosting-and-discord-oauth.md), §9 below).
+- **Local development**: `npm run dev` serves it on `localhost:5173`.
 
 ---
 
@@ -17,107 +18,112 @@ This document describes the reactive web frontend for the collaborative pixel ca
 
 ### A. Large-Grid Viewport & Zoom/Pan (Issue #80, C07 §3.4)
 - **Dimensions**: Full 10,000 × 10,000 grid (`[0..9999, 0..9999]`).
-- **Smooth Navigation**:
-  - **Pan**: Click & drag with mouse (or middle click / Space + drag) smoothly repositions the viewport.
-  - **Zoom**: Mouse wheel zooms smoothly centered at the pointer coordinate (`zoomAtPoint`), supporting zoom factors from `0.05x` (overview) up to `50x` (individual pixels).
-- **Frustum Culling**: Only pixels intersecting the visible screen bounding box (`getVisibleWorldBounds`) are computed and drawn to the canvas, maintaining 60 FPS even on massive canvases.
-- **Dynamic Pixel Grid**: When zoomed in ($\ge 8\times$), subtle grid lines appear to assist precision drawing.
+- **Navigation** (details in D):
+  - **Pan**: dragging the canvas pans it, whatever the active tool.
+  - **Zoom**: the mouse wheel or a two-finger pinch zooms centered on the pointer or the pinch midpoint (`zoomAtPoint`), from `0.05x` (overview) up to `50x` (individual pixels).
+- **Frustum Culling**: Only pixels intersecting the visible screen bounding box (`getVisibleWorldBounds`) are drawn to the canvas.
+- **Grid adapted to the zoom** (`render/canvas-renderer.ts`): drawn after the pixels, so it stays visible over painted areas, and clipped to the grid area. From zoom 6 (a cell of 6 device pixels or more), a line per cell that fades in with the zoom, plus a stronger line every 10 cells. Zoomed out, a line every 100 cells while a 100-cell block is at least 24 device pixels wide. `G` or the `Grid` button turns it off.
 
 ### B. Pixel Inspection (Issue #82, C07 §3.5)
-- Inspecting a pixel selects it and updates the bottom-right Inspector HUD:
-  - **Inspection Triggers**: Right-click directly on any pixel, or select the dedicated `🔍 Inspect` tool in the dock (shortcut `V`) and left-click on any pixel.
-  - **No Drawing Conflict**: Drawing a pixel does not automatically select it or pop open the inspection reticle, preserving an unobstructed drawing workflow.
-  - **Visual Selection Reticle**: A cyan bounding highlight (`#06b6d4`) is drawn directly around the selected pixel in the viewport.
-  - **Empty Pixels**: Explicitly identifies unpainted pixels ("Empty (virgin pixel)", "Never modified", default `#ffffff`).
-  - **Painted Pixels**: Displays the exact author Discord handle/ID, formatted timestamp of last update, and hex color code with color preview swatch.
-  - **Deselection**: Clicking the "Deselect" button or pressing `Escape` clears the active selection reticle.
+- Inspecting a pixel selects it and fills the Inspector panel:
+  - **Inspection Triggers**: Right-click on any pixel, or select the `🔍 Inspect` tool in the dock (shortcut `V`) and click or tap a pixel.
+  - **No Drawing Conflict**: Drawing a pixel does not select it.
+  - **Visual Selection Reticle**: A cyan frame (`#06b6d4`) is drawn around the selected pixel.
+  - **Empty Pixels**: Shown as "Empty (unpainted)", "Never modified", `#ffffff (default)`.
+  - **Painted Pixels**: Author (Discord username), local time of the last update, and hex color with a swatch.
+  - **Deselection**: The `✕` button or `Escape` clears the selection.
+  - **Placement**: bottom-right on a wide screen. Below 1280 px it floats above the dock and only shows while a pixel is selected (class `is-empty` otherwise).
 
 ### C. Configurable Brush Tool & Stroke Validation (Issue #83, C07 §3.6)
 - **Brush sizes**: `1px` (1 pixel), `3px` (9 pixels), `5px` (25 pixels), `9px` (81 pixels).
-- **Strict 1-Pixel / 1-Stroke Per Click (On Press Down)**:
-  - Drawing is strictly executed upon `mousedown` (press down) and never on release.
-  - Moving the mouse while holding down the button (`mousemove`) does not draw in bursts or spam requests, guaranteeing strictly 1 action per intentional click.
+- **One Stroke Per Click, Applied on Release**:
+  - A click or a tap applies the tool when the pointer is released without having moved more than 6 CSS pixels.
+  - A pointer that moves further pans instead, and a second finger turns the gesture into a pinch, so a drag or a pinch never draws by accident and holding the button never draws in bursts.
 - **Stroke Larger Than Limit Explained, Not Cut**:
-  - The client token bucket maintains a reserve capacity of 20 tokens (refilling continuously at 1 token / 3s).
-  - When selecting a brush requiring more pixels than the maximum reserve capacity (e.g., 5px requiring 25 pixels or 9px requiring 81 pixels), the HUD highlights a warning.
-  - If a stroke attempt requires more than the maximum capacity, the client rejects the stroke with an explanatory toast (`Brush stroke exceeds maximum capacity (25 pixels > 20 max). Reduce brush size. Stroke is not truncated to preserve artwork integrity.`), rather than silently cutting or clipping the stroke shape.
-  - **Deduplicated Error Toasts with Red Pulse**: Repeated attempts when exhausted re-trigger a red pulse animation (`toast-blink-red`) and shake the token battery (`token-battery-shake`) without stacking duplicate toast popups.
+  - The budget is the worker's own bucket (`ratelimits/{userId}`, `domain/tokens.ts`): at most `limit` tokens (20 by default, or the `/admin ratelimit` override), refilled continuously at `limit` per minute, shared with the Discord `/draw`.
+  - A brush needing more pixels than the limit (5px: 25, 9px: 81 at the default 20) is flagged by a `⚠️` on its button and in the brush hint.
+  - Such a stroke is refused with an explanatory toast (`Stroke exceeds max capacity (25 pixels requested, max capacity is 20 pixels). Reduce brush size (1px or 3px). The stroke is not truncated to preserve artwork integrity.`) rather than clipped. A stroke with too few tokens left says how many seconds to wait.
+  - **Deduplicated Error Toasts with Red Pulse**: Repeated errors re-trigger a red pulse (`toast-blink-red`) on the existing toast and shake the token gauge (`tokens-alert`) instead of stacking toasts.
 - **Canvas Pause State (Admin Override)**:
-  - The client subscribes to global system configuration (`config/system`).
-  - When an admin executes `/admin pause`, a persistent red banner appears (`⏸️ Canvas is Paused`), and any draw attempt is refused immediately with an explanatory toast notification until resumed by `/admin resume`.
+  - The client listens to `config/system`.
+  - When an admin runs `/admin pause`, a red banner appears (`Canvas Paused — Drawing is temporarily suspended by an administrator`), and any draw attempt is refused with a toast until `/admin resume`.
 - **Global Reset (`/admin clear`)**:
-  - The client listens for updates to `lastClearedAt` in `config/system`.
-  - When triggered, `renderer.clearAll()` wipes all pixels and active selections in place, re-renders the empty 10,000 × 10,000 grid, and notifies the user via toast.
+  - The client watches `lastClearedAt` in `config/system`.
+  - When it changes, `renderer.clearAll()` wipes all pixels, the pending pixels and the selection (loaded chunks stay loaded, now white), and a toast says the canvas was cleared by an administrator.
 
-### D. Keyboard Shortcuts & Touch Gestures
-- **Keyboard Shortcuts (Power-User & Defense)**:
-  - `B` : Switch to Brush / Draw tool
-  - `V` or `Right-Click` : Switch to Inspect tool / Inspect pixel
-  - `I` : Switch to Eyedropper / Pipette tool (or hold `Alt` while in Draw mode)
-  - `H` : Switch to Hand / Pan tool
-  - `E` : Quick Eraser (switches color to canvas blank `#ffffff`)
-  - `G` : Toggle pixel gridlines on/off
+### D. Keyboard Shortcuts, Pointer & Touch Input
+- **Keyboard Shortcuts**:
+  - `B` : Draw tool
+  - `V` : Inspect tool
+  - `I` : Pick (eyedropper) tool (or `Alt` + click with the Draw tool)
+  - `H` : Pan tool (clicks never draw)
+  - `E` : Quick Eraser (sets the color to blank `#ffffff`)
+  - `G` : Toggle the grid
   - `Space` (held) : Temporary pan mode
-  - `1`, `2`, `3`, `4` : Quick-select brush size (1px, 3px, 5px, 9px)
-  - `+` / `-` : Smooth zoom in / out
-  - `0` or `C` : Recenter viewport to origin (5000, 5000)
-  - `Escape` : Deselect currently inspected pixel and close active modals
-- **Mouse & Canvas Interaction Rules**:
-  - Left-click on press down executes active tool action (Draw, Inspect, or Pick).
-  - Right-click inspects immediately without modifying the canvas (native context menu suppressed via `contextmenu.preventDefault()`).
-  - Middle-click or Space + drag pans the viewport.
-  - Releasing mouse/touch (`mouseup`, `touchend`) strictly resets internal tracking and restores the cursor; zero actions are executed on release.
-- **Touch & Mobile Support**:
-  - 1-finger drag in Pan mode : repositions viewport smoothly.
-  - 1-finger draw in Draw mode : places pixels at touch coordinate on press down.
-  - 2-finger pinch (pinch-to-zoom) : smooth zoom centered on touch midpoint.
-  - 2-finger drag : simultaneous pan and zoom.
+  - `1`, `2`, `3`, `4` : Brush size 1px, 3px, 5px, 9px
+  - `+` / `=` and `-` / `_` : Zoom in / out
+  - `0` or `C` : Recenter on (5000, 5000)
+  - `J` : Jump to coordinates
+  - `?` : Shortcuts help
+  - `Escape` : Close the open modal or palette, otherwise deselect the inspected pixel
+- **Pointer Rules** (Pointer Events, the same for mouse, pen and touch, `ui/input.ts`):
+  - A click or tap that does not move applies the active tool (Draw, Inspect or Pick) on release.
+  - A drag beyond 6 CSS pixels pans the view, with any tool.
+  - Right-click inspects (native context menu suppressed). Middle-click, Space + drag or the Pan tool only pan.
+  - The wheel zooms at the cursor, in proportion to the scroll distance (a mouse notch is about 1.25×, a trackpad zooms smoothly).
+- **Touch**:
+  - 1 finger: tap applies the tool, drag pans.
+  - 2 fingers: pinch zooms and pans at the same time. The finger left on the screen after a pinch keeps panning and never draws.
 
 ### E. Minimap Radar, Coordinate Jump & URL Deep Linking
-- **Minimap Radar Widget (`140 × 140`)**:
-  - Positioned bottom-left, shows the complete 10,000 × 10,000 canvas in miniature.
-  - Highlights the current viewport frustum bounding box in cyan (`#06b6d4`).
-  - Interactive: clicking or dragging on the radar immediately centers the main canvas to that location.
-  - Collapsible via the header toggle `▾`.
-- **Coordinate Jump ("Jump to X, Y") & URL Hash Deep Linking**:
-  - Top HUD coordinate label or `📍 Jump` button opens a modal to jump directly to any `(X, Y)` position and zoom level.
-  - Viewport automatically syncs with the URL hash (`#x=5000&y=5000&z=1`), enabling instant deep linking and coordinate sharing across teams and Discord.
+- **Minimap Radar (`140 × 140`)**:
+  - Bottom-left, shows the complete 10,000 × 10,000 canvas in miniature, with the current viewport in cyan.
+  - Clicking or dragging on it centers the main canvas on that location.
+  - Collapsible with the `▾` toggle. Hidden below 1024 px wide.
+- **Coordinate Jump & URL Hash Deep Linking**:
+  - The coordinate label, the `Jump` button or `J` opens a modal to jump to any `(X, Y)` and zoom level.
+  - The viewport syncs with the URL hash (`#x=5000&y=5000&z=1`), so a link opens the same view.
 - **Canvas View PNG Export**:
-  - A toolbar action `📷 Export View` enables one-click download of the active viewport render as a PNG image file.
+  - The `📷 Export` dock button downloads the current viewport as a PNG.
 
-### F. Quality-of-Life Tools (Eyedropper, Recent Colors, Gridlines & Offline Mode)
-- **Pipette / Eyedropper Tool (`I` or `Alt + Click`)**:
-  - Clicking on any painted or blank canvas pixel samples its exact color (`renderer.getPixelColor(x, y)`), updates the active palette, adds it to recent colors, and automatically switches back to the brush tool with an instant toast notification.
-- **Recent Colors Palette**:
-  - Maintains the 6 most recently used custom colors in `localStorage` (`pixel_canvas_recent_colors`), rendered as quick-select swatches beneath the main 16-color palette.
-- **Gridlines Toggle (`G` key or toolbar button)**:
-  - Toggles the subtle pixel alignment grid when zoomed in ($\ge 8\times$) on or off with instant UI feedback.
-- **Quick Eraser (`E` key or toolbar button)**:
-  - Instantly switches the drawing color to blank white (`#ffffff`) to allow erasing or cleaning up pixels.
-- **Network Offline Detection & Local Graceful Degradation**:
-  - Native listener for `online` / `offline` events displaying a warning badge `⚠️ Offline` in the top HUD. Optimistic drawing continues locally without throwing errors.
+### F. Quality-of-Life Tools (Eyedropper, Recent Colors, Offline Mode)
+- **Pick / Eyedropper Tool (`I` or `Alt + Click`)**:
+  - Clicking a pixel samples its color (`renderer.getPixelColor(x, y)`), selects it, adds it to the recent colors and switches back to the Draw tool.
+- **Recent Colors**:
+  - The 6 most recently used colors, kept in `localStorage` (`pixel_canvas_recent_colors`), shown under the 16-color palette.
+- **Quick Eraser (`E` key or dock button)**:
+  - Sets the drawing color to blank white (`#ffffff`).
+- **Offline Detection**:
+  - `online` / `offline` events show or hide a `⚠️ Offline` badge in the top HUD. Offline, a stroke is refused with a toast: nothing is queued, so nothing is shown that the server will never have.
 - **Personal Contribution Counter (`🎯 N px`)**:
-  - Real-time counter in the top HUD tracking total pixels placed by the user, persisted in `localStorage`.
+  - Pixels sent by the user and accepted by the proxy (202), persisted in `localStorage`.
+
+### G. Responsive Layout (`styles/responsive.css`)
+- **≤ 1600 px**: dock buttons show their icon only.
+- **≤ 1280 px**: the pixel counter and grid-size badge are hidden; the inspector floats above the dock, only while a pixel is selected.
+- **≤ 1024 px**: compact top HUD (no `Jump` button or tiles badge); the minimap is hidden, drag and pinch navigate instead.
+- **≤ 640 px** (phones): full-width top bar and dock (the dock scrolls horizontally, color first); the Pan tool, eraser, export and the 5px / 9px brushes leave the dock.
+- **`(hover: none)`** (touch screens): no shortcuts button and no hover effects.
 
 ---
 
 ## 3. Local Development & Testing
 
-See the full user guide and instructions in [app/frontend/README.md](../app/frontend/README.md).
+See the user guide in [app/frontend/README.md](../app/frontend/README.md).
 
 ```bash
 cd app/frontend
 
-# Install dependencies (Vite + TypeScript)
+# Install dependencies (Vite + TypeScript + Firebase SDK)
 npm install
 
-# Run unit tests (viewport math, frustum culling, brush geometry)
+# Run unit tests: compiled into .test-build/ (never served), then node --test
 npm test
 
 # Run local development server
 npm run dev
 
-# Build production bundle (dist/)
+# Type check, then build the production bundle (dist/, what Hosting serves)
 npm run build
 ```
 
@@ -126,64 +132,73 @@ npm run build
 ## 4. Real-time Updates & Event Subscriptions (Issue #81, C07 §3.3)
 
 In accordance with [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and module requirements:
-- **ZERO Polling**: No `setInterval`, no polling loops, and no manual "Rafraîchir" button exist anywhere in the application.
+- **No Polling**: the canvas changes only through Firestore snapshots; there is no polling loop and no refresh button. The only timer (`main.ts`, every 500 ms) is a UI clock with no network access: it refills the token gauge and removes the pending pixels never confirmed.
 - **Viewport-Driven Chunk Subscriptions**:
-  - The client calculates which 64×64 chunks intersect the current viewport (`getVisibleChunkIds`).
-  - As the user pans and zooms, newly visible chunks are subscribed to in real time (`onSnapshot`), while chunks moving out of the viewport are immediately unsubscribed.
-  - When zoomed far out, subscriptions are capped to the closest chunks to the center (max 64) to prevent exceeding connection quotas.
-- **In-Place Delta Application**:
-  - Incremental chunk updates (written by backend workers upon Discord `/draw` or web draws) are pushed to the client and applied directly to the `CanvasRenderer` in place.
-- **Discord OAuth2 Client Integration** (Issue #17 / [ADR-0009](adr/0009-firebase-hosting-and-discord-oauth.md)):
-  - Top-right Discord login button initiates OAuth2 authorization code flow with scope `identify`.
-  - Authenticated session tags the user's Discord handle and snowflake ID on drawn pixels.
+  - The client computes which 64×64 chunks intersect the current viewport (`getVisibleChunkIds`).
+  - As the user pans and zooms, newly visible chunks are subscribed to (`onSnapshot`), and chunks leaving the viewport are unsubscribed.
+  - When zoomed far out, subscriptions are capped to the 400 chunks closest to the center (`MAX_VIEWPORT_CHUNKS`); a hint asks to zoom in to load the grey areas.
+- **Each Snapshot Is the Whole Chunk**:
+  - A snapshot replaces its chunk in the `CanvasRenderer` (`replaceChunk`), so a pixel removed on the server disappears here too.
+  - A chunk without a document yet arrives as an empty chunk: it is **loaded** and shows white. A chunk whose first snapshot has not arrived shows **grey**, and while nothing of the view is loaded a "Loading the canvas…" card is shown, so a canvas still loading never looks empty.
+  - A chunk of an older epoch (before `/admin clear`) counts as empty.
+- **Pending Pixels**:
+  - A stroke shows at once, half transparent: it is pending until a snapshot of its chunk carries the same colour.
+  - The proxy answers 202 as soon as the event is queued, and the worker answers the browser nothing, so a stroke refused by the worker (rate limit, pause, error) is only known by its absence: after 20 s without confirmation (`PENDING_TIMEOUT_MS`), the pixels are removed and a toast says so. A stroke the API refuses is removed at once and its tokens are given back.
+- **Rendering**: each loaded chunk is drawn from a 64 × 64 bitmap rebuilt only when the chunk changes, and frames are coalesced with `requestAnimationFrame`, so the cost of a frame depends on the visible chunks, not on the number of painted pixels.
+- **Author of a pixel**: `web-draw-proxy` sets it from the verified token (the Discord username, claim `name`), so the inspector shows who drew it.
 
 ---
 
 ## 5. Web Draw Proxy & Client Rate Limiting (Issue #76, C07 §3.2)
 
-- **Asynchronous Pipeline**: The client never writes directly to storage or Firestore. All brush strokes are posted to the Web Draw Proxy (`/api/draw`).
-- **Token Bucket HUD Indicator**: The client displays a real-time token bucket indicator (`🪙 20/20`) that refills continuously (1 token every 3 seconds, up to 20 tokens per minute).
-- **Graceful Error Toasting**: If the user draws when tokens are exhausted or if the proxy returns HTTP 429, a floating toast notification informs the user of the retry cooldown without crashing the viewport.
+- **Asynchronous Pipeline**: The client never writes to Firestore. Each stroke is posted to `<VITE_API_GATEWAY_URL>/draw` (default `/api/draw`), which API Gateway forwards to `web-draw-proxy`.
+- **Discord Login Required**: With a remote gateway, a stroke without a Firebase ID token is refused with `Sign in with Discord to draw.`
+- **Token Bucket HUD Indicator**: `🪙 N/limit`, read live from the user's own `ratelimits/{userId}` document and computed with the worker's formula, so it is right after a reload or a Discord `/draw`; a progress bar shows the next token.
+- **Error Handling**: A stroke with too few tokens, a 429 or any error answer shows a toast. A 2xx other than 202 means the request did not reach the API Gateway (typically the Hosting SPA fallback serving `index.html`), and the toast says so.
+- **Build-Time Configuration**: `import.meta.env` must be written as one expression (`(import.meta as …).env?.VITE_…`) for Vite to inline it. Read through a variable holding `import.meta`, it stays undefined in the bundle (#191).
 
 ---
 
 ## 6. Discord OAuth2 Authentication & Session Flow (Issue #79, C07 §3.1, ADR-0009)
 
 - **Anti-CSRF Protection**:
-  - Before redirecting to Discord, the client generates a unique cryptographically random state token (`csrf_<timestamp>_<random>`) stored in `sessionStorage`.
-  - When returning with `?code=...&state=...`, the client asserts strict equality before exchanging the code.
+  - Before redirecting to Discord (scope `identify`), the client generates a random state (`csrf_<timestamp>_<random>`) stored in `sessionStorage`.
+  - On return with `?code=...&state=...`, the client checks strict equality before exchanging the code.
 - **Backend Auth Callback Cloud Function (`app/functions/auth-callback`)**:
-  - Securely reads the `DISCORD_CLIENT_SECRET` from Secret Manager.
-  - Exchanges the single-use authorization code with Discord OAuth2 token endpoint (`https://discord.com/api/oauth2/token`).
-  - Fetches the user's minimal Discord profile via `https://discord.com/api/users/@me` with scope `identify`.
-  - **Zero Access Token Persistence**: The Discord access token is strictly discarded from memory and never stored in any database, session store, or log.
-  - Mints a short-lived session token (1-hour expiration) carrying the Discord UID (`discord:<id>`) and username.
+  - Reads `discord-client-secret` from Secret Manager.
+  - Exchanges the single-use code at the Discord token endpoint (`https://discord.com/api/oauth2/token`) and fetches the profile from `https://discord.com/api/users/@me`.
+  - **No Access Token Persistence**: The Discord access token is dropped and never stored or logged.
+  - Returns a Firebase **custom token** (valid 1 hour) for the UID `discord:<id>` with the claim `name` (username), signed through IAM signBlob.
 - **Client Propagation**:
-  - The minted session token is stored in client memory and `sessionStorage`.
-  - Transmitted to the Web Draw Proxy (`Authorization: Bearer <sessionToken>`) and Firestore listeners, linking every placed pixel to the authenticated Discord user.
+  - The client signs in to Firebase Auth with `signInWithCustomToken` and gets an ID token that the SDK refreshes.
+  - That ID token is sent to the gateway (`Authorization: Bearer <ID token>`) on each draw, and the same Firebase session authorizes the Firestore listeners.
+  - On reload, the session saved by the Firebase SDK is reused when it is the same Discord user (`ensureFirebaseSession`); the custom token is only used otherwise. If neither works (session gone, token older than 1 hour), the user is signed out with a toast asking to sign in again.
+- **Signed Out**: the rules refuse every read, so no listener is opened and a card asks to sign in with Discord to see the canvas; on sign-out the canvas is forgotten.
+- **Local Development**: Without `VITE_DISCORD_CLIENT_ID`, the login button signs in a simulated user (`DiscordUser#XXXX`).
 
 ---
 
-## 7. Native Firebase Client SDK & Zero Polling Architecture (Issue #81, ADR-0008)
+## 7. Native Firebase Client SDK & No-Polling Architecture (Issue #81, ADR-0008)
 
 - **Native Real-time Provider (`FirestoreRealtimeProvider`)**:
-  - Direct integration with Firebase JS SDK (`firebase/firestore`, `firebase/auth`).
-  - Viewport-driven listener attachment: as the user pans or zooms, the client computes intersecting 64×64 chunks and invokes `onSnapshot(doc(firestore, 'chunks', chunkId))` to stream real-time chunk documents and deltas.
-  - Chunks leaving the viewport are immediately detached via their unsubscribe handle to preserve connection quotas.
-  - Subscribes to `config/system` via `onSnapshot` to react instantly to admin pause/resume events.
-- **Graceful Fallback**:
-  - Factory function `createRealtimeProvider()` automatically detects whether Firebase credentials (`VITE_FIREBASE_PROJECT_ID`) are present.
-  - If unconfigured (e.g. offline dev, test suites, or CI runs), it falls back seamlessly to `MockRealtimeProvider`.
+  - Uses the Firebase JS SDK (`firebase/firestore`, `firebase/auth`).
+  - Opens `onSnapshot(doc(firestore, 'chunks', chunkId))` for each visible chunk, and detaches chunks leaving the viewport.
+  - Subscribes to `config/system` to react to admin pause, resume and clear.
+  - Listens to the user's own `ratelimits/{discord id}` document for the drawing budget.
+  - The rules only serve signed-in users, so the listeners are opened as soon as Firebase has a user and closed on sign-out (`app/session.ts`: `onFirebaseUserChange`, then `RealtimeManager.restart` / `stop`).
+- **Fallback**:
+  - `createRealtimeProvider()` (`realtime/create-provider.ts`) checks whether `VITE_FIREBASE_PROJECT_ID` is set.
+  - If not (local dev, tests), it falls back to the in-memory `MockRealtimeProvider` (`realtime/mock-provider.ts`).
 
 ---
 
 ## 8. Firestore Security Rules & Firebase Hosting (Issues #78, #84, ADR-0008, ADR-0009)
 
 - **Firestore Security Policy (`infra/serverless/firestore.rules`)**:
-  - **Default Deny**: All documents are private by default (`match /{document=**} { allow read, write: if false; }`).
-  - **Read Only for Authenticated Users**: `match /chunks/{chunkId}` and `match /config/{docId}` require `request.auth != null`.
-  - **Zero Client Writes**: All client writes (`write: if false`) are strictly rejected. Pixel updates must pass exclusively through the API Gateway ➔ Web Draw Proxy ➔ Pub/Sub ➔ Worker pipeline.
-  - **Protected Rate Limits**: `match /ratelimits/{userId}` rejects all client reads and writes (accessible only to backend workers via Admin SDK).
+  - **Default Deny**: `match /{document=**} { allow read, write: if false; }`.
+  - **Read Only for Authenticated Users**: `match /chunks/{chunkId}` (and its `deltas` subcollection) and `match /config/{docId}` require `request.auth != null`.
+  - **No Client Writes**: every client write is rejected (`write: if false`). Pixel updates go through API Gateway ➔ Web Draw Proxy ➔ Pub/Sub ➔ Worker.
+  - **Own Rate Limit Only**: `match /ratelimits/{userId}` lets a signed-in user read only their own bucket (`request.auth.uid == 'discord:' + userId`) and rejects every client write (only the worker writes, through the Admin SDK).
 - **Firebase Hosting Configuration (`app/frontend/firebase.json`)**:
   - Serves static assets from `app/frontend/dist`.
   - Single-page application URL rewrites: `**` rewrites to `/index.html`.
@@ -201,13 +216,17 @@ The frontend is released with the infrastructure, by the same tag `vX.Y.Z` (see 
    which is `frontend_origin`). Firebase may already have created it: the provider then adopts it
    instead of failing, and a destroy only forgets it, because a default site cannot be deleted.
 2. **The content is the pipeline's.** After `serverless` is applied in an environment, the reusable
-   workflow `.github/workflows/frontend-deploy.yml` runs in the same GitHub environment:
-   - it authenticates as that environment's apply account (Workload Identity, no key; the account
-     holds `roles/firebase.admin`) and runs `terraform init` on `infra/serverless`, only to read outputs;
-   - it writes `app/frontend/.env.production` from `terraform output -json frontend_build_env`
-     (gateway URL, Firebase web configuration, Discord client ID: public values that Vite inlines);
-   - `npm ci`, `npm run build`, then `firebase-tools` (pinned version) deploys `dist/` with
-     `deploy --only hosting --project <project_id> --non-interactive`, using the same credentials.
+   workflow `.github/workflows/frontend-deploy.yml` runs two jobs:
+   - *build frontend for {env}*: `npm ci` first, so no npm lifecycle script sees any credential;
+     then it authenticates as the read-only plan account (Workload Identity, no key) and runs
+     `terraform init` on `infra/serverless`, only to read outputs; it writes
+     `app/frontend/.env.production` from `terraform output -json frontend_build_env` (gateway URL,
+     Firebase web configuration, Discord client ID: public values that Vite inlines), runs
+     `npm run build` and uploads `dist/` as an artifact;
+   - *deploy frontend to {env}*: runs in the GitHub environment `{env}`, downloads `dist/`,
+     authenticates as that environment's apply account (it holds `roles/firebase.admin`), and
+     `firebase-tools` (pinned version) runs
+     `deploy --only hosting --project <project_id> --non-interactive`.
 3. **Order.** dev: foundation → serverless → frontend; prd starts only once the dev frontend is
    deployed. The build always uses the outputs of the apply that just ran, so the bundle and the
    gateway it calls cannot drift apart.
@@ -215,5 +234,3 @@ The frontend is released with the infrastructure, by the same tag `vX.Y.Z` (see 
 Nothing is configured by hand for it. To replay a deployment, re-run the failed `frontend-*` job of
 the release. To roll back without a release, the Firebase console (*Hosting → Release history →
 Rollback*) restores a previous version; the next release overwrites it.
-
-

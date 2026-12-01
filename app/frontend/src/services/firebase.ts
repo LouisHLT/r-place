@@ -7,6 +7,7 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getAuth, type Auth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
+import { env } from '../config/env.js';
 
 export interface FirebaseInstance {
   app: FirebaseApp;
@@ -16,16 +17,8 @@ export interface FirebaseInstance {
 
 let cachedInstance: FirebaseInstance | null = null;
 
+/** Firebase web configuration from the build (config/env.ts); null without VITE_FIREBASE_PROJECT_ID. */
 export function getFirebaseConfig(): Record<string, string> | null {
-  // Vite environment variables or process.env fallback
-  // Write `import.meta.env` in one piece: Vite inlines only that exact expression at build time.
-  // Read through a variable holding import.meta, it stays undefined in the bundle, and the app
-  // silently falls back to the local in-memory provider (no Firestore, nothing survives a reload).
-  const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const env: Record<string, string | undefined> = viteEnv
-    ? viteEnv
-    : (typeof process !== 'undefined' ? process.env : {});
-
   const projectId = env.VITE_FIREBASE_PROJECT_ID;
   if (!projectId) {
     return null;
@@ -71,20 +64,6 @@ export function getFirebaseInstance(): FirebaseInstance | null {
 export async function getFirebaseIdToken(): Promise<string | null> {
   const user = getFirebaseInstance()?.auth.currentUser;
   return user ? user.getIdToken() : null;
-}
-
-/**
- * Calls `onSignedIn` each time a Firebase user becomes signed in: after the Discord login, and when
- * the SDK restores the session on page load. Does nothing without a Firebase configuration.
- */
-export function onFirebaseSignIn(onSignedIn: () => void): () => void {
-  const instance = getFirebaseInstance();
-  if (!instance) return () => {};
-  let lastUid: string | null = null;
-  return onAuthStateChanged(instance.auth, (user) => {
-    if (user && user.uid !== lastUid) onSignedIn();
-    lastUid = user ? user.uid : null;
-  });
 }
 
 /**

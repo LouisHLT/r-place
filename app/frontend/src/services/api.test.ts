@@ -55,12 +55,13 @@ describe('Vite build-time configuration', () => {
   // that sent the draws to Hosting and disabled Firestore in v1.0.0.
   it('no source file reads import.meta through an alias', async () => {
     const { readdirSync, readFileSync } = await import('node:fs');
-    const { join, dirname } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const src = join(dirname(fileURLToPath(import.meta.url)), '..', 'src');
-    const offenders = readdirSync(src)
-      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'))
-      .filter((f) => /=\s*import\.meta\b(?!\.)/.test(readFileSync(join(src, f), 'utf8')));
+    const { join } = await import('node:path');
+    // npm test runs from app/frontend.
+    const src = join(process.cwd(), 'src');
+    const sources = (readdirSync(src, { recursive: true }) as string[])
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.test.ts'));
+    assert.ok(sources.length > 10, `sources found under ${src}`);
+    const offenders = sources.filter((f) => /=\s*import\.meta\b(?!\.)/.test(readFileSync(join(src, f), 'utf8')));
     assert.deepStrictEqual(offenders, []);
   });
 });

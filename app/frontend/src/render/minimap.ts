@@ -4,8 +4,8 @@
  * Fulfills C07 §3.4 (Large-grid navigation and viewport awareness).
  */
 
-import { CANVAS_SIZE, ViewportState, screenToWorld } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
+import { CANVAS_SIZE, ViewportState, screenToWorld } from '../domain/viewport.js';
+import { CanvasRenderer } from './canvas-renderer.js';
 
 export interface MinimapOptions {
   size?: number | undefined; // width & height in CSS pixels, default 140
