@@ -147,7 +147,7 @@ resource "google_monitoring_dashboard" "cluster" {
                     }
                   }
                 }
-                plotType           = "BAR"
+                plotType           = "STACKED_BAR"
                 minAlignmentPeriod = "60s"
               }
             ]
