@@ -101,7 +101,7 @@ is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the beha
 | Pool provider | `github-actions` | Accepts GitHub's OIDC tokens, only from `R-PalaceOnDanse/Cloud-Native-DevOps` |
 | Service account | `github-plan` | Read-only identity for `terraform plan`, usable by any workflow of the repository |
 | Service account | `github-apply` | Identity for apply and destroy, usable only by the GitHub environment of the same name as the project's environment |
-| Project roles of `github-plan` | Viewer, Security Reviewer | Refresh the state and read IAM policies |
+| Project roles of `github-plan` | Viewer, Security Reviewer, Service Usage Consumer, API Keys Viewer, Firebase Rules Viewer | Refresh the state and read IAM policies |
 
 | Project roles of `github-apply` | Scoped least-privilege roles, listed in `infra/access/main.tf` (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Artifact Registry Admin). Service Management Admin is added by PR #188 | Create resources and their IAM bindings without broad Editor permissions |
 | State bucket role | `roles/storage.objectAdmin` on the bucket, for both accounts | Terraform writes a lock even for a plan |
