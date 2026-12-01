@@ -1,0 +1,67 @@
+/* ==========================================================================
+   Canvas state overlay (sign-in, connecting, loading) and zoom hint
+   ========================================================================== */
+.canvas-overlay {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  pointer-events: none; /* the canvas stays pannable behind it */
+  z-index: 12;
+}
+
+.canvas-overlay-card {
+  pointer-events: auto;
+  max-width: 360px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  padding: 20px 24px;
+  border-radius: 16px;
+  background: var(--surface-elevated);
+  border: 1px solid var(--border-subtle);
+  box-shadow: 0 10px 40px rgba(0, 0, 0, 0.45);
+  color: var(--text-primary);
+  text-align: center;
+}
+
+.canvas-overlay-text {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.5;
+}
+
+.canvas-overlay-spinner {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 3px solid var(--border-hover);
+  border-top-color: var(--color-brand);
+  animation: canvas-overlay-spin 0.9s linear infinite;
+}
+
+@keyframes canvas-overlay-spin {
+  to { transform: rotate(360deg); }
+}
+
+.canvas-hint {
+  position: fixed;
+  top: 120px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 6px 14px;
+  border-radius: 999px;
+  background: var(--surface-card);
+  border: 1px solid var(--border-subtle);
+  color: var(--text-secondary);
+  font-size: 12px;
+  pointer-events: none;
+  z-index: 12;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .canvas-overlay-spinner { animation-duration: 3s; }
+}

@@ -55,9 +55,12 @@ function evaluateRule(op: FirestoreOperation, context: SecurityContext): { allow
     }
   }
 
-  // 3. Ratelimits collection
+  // 3. Ratelimits collection: a user reads their own bucket only, nobody writes
   if (op.collection === 'ratelimits') {
-    return { allowed: false, reason: 'Client access to ratelimits collection is completely denied.' };
+    if (op.type === 'read' && context.auth?.uid === `discord:${op.documentId}`) {
+      return { allowed: true };
+    }
+    return { allowed: false, reason: 'Only the owner may read a rate-limit bucket; client writes are denied.' };
   }
 
   // 4. Default Deny for any other collection
@@ -131,20 +134,19 @@ describe('Firestore Security Rules Policy (Issue #84, C07 §3.3)', () => {
     assert.equal(writeConfig.allowed, false);
   });
 
-  it('strictly denies client read and write access to ratelimits collection', () => {
-    const authenticatedUser: SecurityContext = { auth: { uid: 'discord:user_12345' } };
-    
-    const readRatelimit = evaluateRule(
-      { collection: 'ratelimits', documentId: 'user_12345', type: 'read' },
-      authenticatedUser
-    );
-    assert.equal(readRatelimit.allowed, false);
+  it('lets a user read only their own rate-limit bucket, and nobody write', () => {
+    const owner: SecurityContext = { auth: { uid: 'discord:12345' } };
+    const other: SecurityContext = { auth: { uid: 'discord:99999' } };
 
-    const writeRatelimit = evaluateRule(
-      { collection: 'ratelimits', documentId: 'user_12345', type: 'write' },
-      authenticatedUser
-    );
-    assert.equal(writeRatelimit.allowed, false);
+    assert.equal(evaluateRule({ collection: 'ratelimits', documentId: '12345', type: 'read' }, owner).allowed, true);
+    assert.equal(evaluateRule({ collection: 'ratelimits', documentId: '12345', type: 'read' }, other).allowed, false);
+    assert.equal(evaluateRule({ collection: 'ratelimits', documentId: '12345', type: 'read' }, { auth: null }).allowed, false);
+    assert.equal(evaluateRule({ collection: 'ratelimits', documentId: '12345', type: 'write' }, owner).allowed, false);
+  });
+
+  it('the rules file restricts ratelimits reads to the owner', () => {
+    const content = readFileSync(rulesPath, 'utf8');
+    assert.match(content, /match \/ratelimits\/\{userId\}[\s\S]*?allow read: if request\.auth != null && request\.auth\.uid == 'discord:' \+ userId;/);
   });
 
   it('strictly denies access to any other collections by default', () => {

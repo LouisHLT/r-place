@@ -2,9 +2,7 @@
   "hosting": {
     "public": "dist",
     "ignore": [
-      "**/.*",
-      "**/*.test.js",
-      "**/*.test.js.map"
+      "**/.*"
     ],
     "rewrites": [
       {

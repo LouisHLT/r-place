@@ -4,8 +4,8 @@
  * Fulfills C07 §3.4 (Large-grid navigation and viewport awareness).
  */
 
-import { CANVAS_SIZE, ViewportState, screenToWorld } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
+import { CANVAS_SIZE, ViewportState, screenToWorld } from '../domain/viewport.js';
+import { CanvasRenderer } from './canvas-renderer.js';
 
 export interface MinimapOptions {
   size?: number | undefined; // width & height in CSS pixels, default 140
@@ -115,21 +115,13 @@ export class Minimap {
     ctx.strokeRect(0, 0, canvasPx, canvasPx);
 
     // 2. Draw downscaled representation of painted pixels
-    const pixels = renderer.getAllPixels();
     const scale = canvasPx / CANVAS_SIZE;
+    const dotSize = Math.max(2 * dpr, 2);
 
-    for (const [key, meta] of pixels) {
-      const commaIdx = key.indexOf(',');
-      if (commaIdx === -1) continue;
-      const px = Number(key.substring(0, commaIdx));
-      const py = Number(key.substring(commaIdx + 1));
-
+    renderer.forEachPixel((px, py, meta) => {
       ctx.fillStyle = meta.color || '#ff0000';
-      const miniX = px * scale;
-      const miniY = py * scale;
-      const dotSize = Math.max(2 * dpr, 2);
-      ctx.fillRect(miniX, miniY, dotSize, dotSize);
-    }
+      ctx.fillRect(px * scale, py * scale, dotSize, dotSize);
+    });
 
     // 3. Compute Viewport Frustum on the 10,000 x 10,000 world
     const topLeft = screenToWorld(0, 0, viewport);

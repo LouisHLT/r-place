@@ -4,11 +4,11 @@ import {
   getVisibleChunkIds,
   parseChunkId,
   RealtimeManager,
-  MockRealtimeProvider,
   CHUNK_SIZE,
-} from './realtime.js';
-import { createDefaultViewport, ViewportState } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
+} from './realtime-manager.js';
+import { MockRealtimeProvider } from './mock-provider.js';
+import { createDefaultViewport, ViewportState } from '../domain/viewport.js';
+import { CanvasRenderer } from '../render/canvas-renderer.js';
 
 // Mock minimal Canvas 2D context for Node test environment
 class MockCanvasContext {
@@ -224,7 +224,7 @@ describe('Listeners re-opened after the sign-in', () => {
 
     manager.setEpoch(2);
 
-    // Stale chunk from epoch 1 must be ignored
+    // A chunk from epoch 1 (before the clear) counts as an empty, loaded chunk: its pixels are not shown.
     manager.handleChunkUpdate({
       chunkId: 'chunk_0_0',
       chunkX: 0,
@@ -234,7 +234,8 @@ describe('Listeners re-opened after the sign-in', () => {
       updatedAt: 1000,
     });
     assert.strictEqual(renderer.getPixel(1, 1), undefined);
-    assert.strictEqual(renderCalls, 0);
+    assert.strictEqual(renderer.isChunkLoaded(0, 0), true);
+    renderCalls = 0;
 
     // Chunk from epoch 2 must be applied
     manager.handleChunkUpdate({
@@ -247,5 +248,60 @@ describe('Listeners re-opened after the sign-in', () => {
     });
     assert.strictEqual(renderer.getPixel(2, 2)?.color, '#00ff00');
     assert.strictEqual(renderCalls, 1);
+  });
+
+  it('a snapshot replaces the whole chunk: pixels gone on the server disappear', () => {
+    const renderer = new CanvasRenderer(new MockCanvasElement() as unknown as HTMLCanvasElement);
+    const manager = new RealtimeManager(new MockRealtimeProvider(), renderer, () => {});
+    const chunk = (pixels: Record<string, { color: string; author: string; timestamp: number }>) => ({
+      chunkId: 'chunk_1_1', chunkX: 1, chunkY: 1, pixels, updatedAt: 1,
+    });
+
+    manager.handleChunkUpdate(chunk({ '0,0': { color: '#ff0000', author: 'a', timestamp: 1 }, '1,0': { color: '#00ff00', author: 'a', timestamp: 1 } }));
+    assert.strictEqual(renderer.getPixel(64, 64)?.color, '#ff0000');
+    assert.strictEqual(renderer.getPixel(65, 64)?.color, '#00ff00');
+
+    manager.handleChunkUpdate(chunk({ '0,0': { color: '#0000ff', author: 'b', timestamp: 2 } }));
+    assert.strictEqual(renderer.getPixel(64, 64)?.color, '#0000ff');
+    assert.strictEqual(renderer.getPixel(65, 64), undefined);
+  });
+
+  it('an empty chunk counts as loaded, an unanswered one as loading', () => {
+    const renderer = new CanvasRenderer(new MockCanvasElement() as unknown as HTMLCanvasElement);
+    let pushes: Array<(p: { chunkId: string; chunkX: number; chunkY: number; pixels: Record<string, never>; updatedAt: number }) => void> = [];
+    const provider = {
+      subscribe: (_id: string, onUpdate: (p: any) => void) => { pushes.push(onUpdate); return () => {}; },
+    };
+    const manager = new RealtimeManager(provider, renderer, () => {});
+    manager.updateViewport({ panX: -64, panY: -64, zoom: 1, screenWidth: 60, screenHeight: 60 });
+    assert.strictEqual(manager.getActiveSubscriptionCount(), 1);
+    assert.strictEqual(manager.getLoadingChunkCount(), 1);
+
+    pushes[0]!({ chunkId: 'chunk_1_1', chunkX: 1, chunkY: 1, pixels: {}, updatedAt: 0 });
+    assert.strictEqual(manager.getLoadingChunkCount(), 0);
+    assert.strictEqual(renderer.isChunkLoaded(1, 1), true);
+    pushes = [];
+  });
+
+  it('stop() closes every listener and opens none until restart()', () => {
+    let open = 0;
+    const provider = {
+      subscribe: () => { open++; return () => { open--; }; },
+      subscribeSystemState: () => { open++; return () => { open--; }; },
+    };
+    const renderer = new CanvasRenderer(new MockCanvasElement() as unknown as HTMLCanvasElement);
+    const manager = new RealtimeManager(provider, renderer, () => {});
+    const viewport = createDefaultViewport(800, 600);
+
+    manager.stop();
+    manager.subscribeSystemState(() => {});
+    manager.updateViewport(viewport);
+    assert.strictEqual(open, 0, 'signed out: nothing may be listened to');
+
+    manager.restart(viewport);
+    assert.ok(open > 1, 'signed in: the chunks and the system state are listened to');
+
+    manager.stop();
+    assert.strictEqual(open, 0);
   });
 });

@@ -14,12 +14,13 @@
 
 import { describe, it, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { createDefaultViewport, panViewport, CANVAS_SIZE } from './viewport.js';
-import { CanvasRenderer } from './canvas.js';
-import { RealtimeManager, MockRealtimeProvider } from './realtime.js';
-import { AuthManager } from './auth.js';
-import { getBrushPixels, validateBrushStroke } from './brush.js';
-import { DrawApiClient } from './api.js';
+import { createDefaultViewport, panViewport, CANVAS_SIZE } from '../domain/viewport.js';
+import { CanvasRenderer } from '../render/canvas-renderer.js';
+import { RealtimeManager, MAX_VIEWPORT_CHUNKS } from '../realtime/realtime-manager.js';
+import { MockRealtimeProvider } from '../realtime/mock-provider.js';
+import { AuthManager } from '../services/auth.js';
+import { getBrushPixels, validateBrushStroke } from '../domain/brush.js';
+import { DrawApiClient } from '../services/api.js';
 
 // Polyfill minimal browser localStorage / sessionStorage and fetch
 const mockLocalStorage = new Map<string, string>();
@@ -94,7 +95,7 @@ describe('Frontend End-to-End Integration Flow (Spike #78 & C07 §3.1–§3.6)',
     realtimeManager.updateViewport(viewport);
     const initialChunks = realtimeManager.getActiveChunkIds();
     assert.ok(initialChunks.length > 0, 'Must have active chunk subscriptions for viewport');
-    assert.ok(initialChunks.length <= 64, 'Must adhere to MAX_VIEWPORT_CHUNKS safety limit');
+    assert.ok(initialChunks.length <= MAX_VIEWPORT_CHUNKS, 'Must adhere to MAX_VIEWPORT_CHUNKS safety limit');
 
     // 3. Discord OAuth2 Flow with Anti-CSRF
     const csrfState = auth.generateAntiCsrfState();

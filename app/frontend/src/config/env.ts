@@ -1,0 +1,19 @@
+/**
+ * Build-time configuration, read in one place.
+ *
+ * Vite replaces the exact expression `import.meta.env` with the `VITE_*` values at build time. It must
+ * stay written in one piece: read through a variable holding `import.meta`, it is not replaced and is
+ * undefined in the bundle (#191). Outside Vite (Node tests) it falls back to `process.env`.
+ *
+ * Values (app/frontend/.env.example; written by the frontend-deploy workflow from Terraform outputs):
+ * - VITE_API_GATEWAY_URL: API Gateway origin; without it, `/api` (local dev).
+ * - VITE_FIREBASE_*: Firebase web configuration; without VITE_FIREBASE_PROJECT_ID, the in-memory
+ *   provider is used and nothing is persisted.
+ * - VITE_DISCORD_CLIENT_ID: Discord application ID; without it, a simulated login (local dev only).
+ */
+
+export type BuildEnv = Record<string, string | undefined>;
+
+const viteEnv = (import.meta as unknown as { env?: BuildEnv }).env;
+
+export const env: BuildEnv = viteEnv ?? (typeof process !== 'undefined' ? process.env : {});

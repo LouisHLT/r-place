@@ -3,7 +3,7 @@
  * Fulfills Issue #82 (C07 §3.5).
  */
 
-import { PixelMetadata } from './canvas.js';
+import { PixelMetadata } from './pixel.js';
 import { CANVAS_SIZE } from './viewport.js';
 
 export interface PixelInspectionInfo {

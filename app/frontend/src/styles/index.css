@@ -1,0 +1,19 @@
+/*
+ * Stylesheet entry point, linked from index.html. Vite inlines the imports into one file at build time.
+ * Order matters: the base (theme variables, reset, canvas), then one file per component, then the
+ * responsive overrides, then the utilities that must win (`.hidden`).
+ *
+ * The TypeScript never hard-codes a colour or a size: runtime values are passed as custom properties
+ * (`--swatch-color`, `--pixel-color`, `--progress`) or data attributes (`data-cursor`) used here.
+ */
+@import './base.css';
+@import './hud.css';
+@import './dock.css';
+@import './palette.css';
+@import './inspector.css';
+@import './minimap.css';
+@import './modals.css';
+@import './toast.css';
+@import './responsive.css';
+@import './canvas-overlay.css';
+@import './utilities.css';

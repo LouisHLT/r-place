@@ -1,0 +1,58 @@
+/* ==========================================================================
+   Bottom-left Minimap Radar
+   ========================================================================== */
+.hud-minimap {
+  position: absolute;
+  bottom: 24px;
+  left: 24px;
+  background: var(--surface-card);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+  border: 1px solid var(--border-subtle);
+  border-radius: 18px;
+  padding: 10px;
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.45);
+  z-index: 15;
+}
+
+.minimap-header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  padding: 0 4px;
+}
+
+.btn-minimap-toggle {
+  background: none;
+  border: none;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 14px;
+}
+
+.btn-minimap-toggle:hover {
+  color: var(--text-primary);
+}
+
+.minimap-body {
+  border-radius: 12px;
+  overflow: hidden;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  transition: max-height 0.25s ease, opacity 0.25s ease;
+}
+
+.minimap-body.collapsed {
+  display: none;
+}
+
+#minimap-canvas {
+  width: 140px;
+  height: 140px;
+  display: block;
+  background: #0d0f15;
+  cursor: pointer;
+}

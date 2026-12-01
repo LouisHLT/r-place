@@ -74,8 +74,17 @@ export function validateBrushStroke(
   batchLength: number,
   currentTokens: number,
   maxCapacity: number = 20,
-  isPaused: boolean = false
+  isPaused: boolean = false,
+  secondsToWait?: number
 ): StrokeValidationResult {
+  if (maxCapacity <= 0) {
+    return {
+      allowed: false,
+      reason: 'exceeds_max_capacity',
+      message: 'Drawing is disabled for your account by an administrator.',
+    };
+  }
+
   if (isPaused) {
     return {
       allowed: false,
@@ -96,7 +105,11 @@ export function validateBrushStroke(
     return {
       allowed: false,
       reason: 'insufficient_tokens',
-      message: `Temporarily insufficient tokens: ${Math.floor(currentTokens)}/${batchLength} available. Refilling (+1 every 3s).`,
+      message:
+        `Temporarily insufficient tokens: ${Math.floor(currentTokens)}/${batchLength} available. ` +
+        (secondsToWait && Number.isFinite(secondsToWait)
+          ? `Try again in ${secondsToWait}s.`
+          : `The budget refills continuously (${maxCapacity} pixels per minute).`),
     };
   }
 

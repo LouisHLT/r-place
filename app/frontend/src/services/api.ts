@@ -3,6 +3,8 @@
  * Connects frontend brush strokes to the serverless event pipeline (Issue #76).
  */
 
+import { env } from '../config/env.js';
+
 export interface PixelPayload {
   x: number;
   y: number;
@@ -53,10 +55,7 @@ export class DrawApiClient {
     if (baseUrl) {
       this.baseUrl = baseUrl;
     } else {
-      // Write `import.meta.env` in one piece: Vite inlines only that exact expression at build time.
-      // Read through a variable holding import.meta, it stays undefined in the bundle.
-      const envUrl = (import.meta as unknown as { env?: Record<string, string | undefined> }).env?.VITE_API_GATEWAY_URL;
-      this.baseUrl = envUrl || '/api';
+      this.baseUrl = env.VITE_API_GATEWAY_URL || '/api';
     }
   }
 

@@ -7,6 +7,7 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getAuth, type Auth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
+import { env } from '../config/env.js';
 
 export interface FirebaseInstance {
   app: FirebaseApp;
@@ -16,16 +17,8 @@ export interface FirebaseInstance {
 
 let cachedInstance: FirebaseInstance | null = null;
 
+/** Firebase web configuration from the build (config/env.ts); null without VITE_FIREBASE_PROJECT_ID. */
 export function getFirebaseConfig(): Record<string, string> | null {
-  // Vite environment variables or process.env fallback
-  // Write `import.meta.env` in one piece: Vite inlines only that exact expression at build time.
-  // Read through a variable holding import.meta, it stays undefined in the bundle, and the app
-  // silently falls back to the local in-memory provider (no Firestore, nothing survives a reload).
-  const viteEnv = (import.meta as unknown as { env?: Record<string, string | undefined> }).env;
-  const env: Record<string, string | undefined> = viteEnv
-    ? viteEnv
-    : (typeof process !== 'undefined' ? process.env : {});
-
   const projectId = env.VITE_FIREBASE_PROJECT_ID;
   if (!projectId) {
     return null;
@@ -74,17 +67,39 @@ export async function getFirebaseIdToken(): Promise<string | null> {
 }
 
 /**
- * Calls `onSignedIn` each time a Firebase user becomes signed in: after the Discord login, and when
- * the SDK restores the session on page load. Does nothing without a Firebase configuration.
+ * Calls `onChange` with the Firebase UID (`discord:<id>`) each time it changes, and with null when the
+ * user signs out. The first call comes once the SDK has restored (or not) the saved session.
  */
-export function onFirebaseSignIn(onSignedIn: () => void): () => void {
+export function onFirebaseUserChange(onChange: (uid: string | null) => void): () => void {
   const instance = getFirebaseInstance();
   if (!instance) return () => {};
-  let lastUid: string | null = null;
+  let lastUid: string | null | undefined;
   return onAuthStateChanged(instance.auth, (user) => {
-    if (user && user.uid !== lastUid) onSignedIn();
-    lastUid = user ? user.uid : null;
+    const uid = user ? user.uid : null;
+    if (uid !== lastUid) onChange(uid);
+    lastUid = uid;
   });
+}
+
+/**
+ * Makes sure Firebase is signed in as the Discord user `discordUserId`.
+ *
+ * The SDK keeps its own session across reloads (IndexedDB) and refreshes it: when that session is the
+ * right user, nothing is done. Otherwise the custom token of the last Discord login is used. That token
+ * is valid one hour only, so false means the session is gone and the user must sign in again.
+ */
+export async function ensureFirebaseSession(discordUserId: string, customToken: string | null): Promise<boolean> {
+  const instance = getFirebaseInstance();
+  if (!instance) return true;
+  await instance.auth.authStateReady();
+  if (instance.auth.currentUser?.uid === `discord:${discordUserId}`) return true;
+  if (!customToken) return false;
+  return authenticateFirebase(customToken);
+}
+
+/** True when the app reads and writes the real Firestore (a Firebase configuration was built in). */
+export function isFirebaseEnabled(): boolean {
+  return getFirebaseInstance() !== null;
 }
 
 /**
