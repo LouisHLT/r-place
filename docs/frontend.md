@@ -50,7 +50,7 @@ This document describes the reactive web frontend for the collaborative pixel ca
   - When triggered, `renderer.clearAll()` wipes all pixels and active selections in place, re-renders the empty 10,000 × 10,000 grid, and notifies the user via toast.
 
 ### D. Keyboard Shortcuts & Touch Gestures
-- **Keyboard Shortcuts (Power-User & Defense)**:
+- **Keyboard Shortcuts**:
   - `B` : Switch to Brush / Draw tool
   - `V` or `Right-Click` : Switch to Inspect tool / Inspect pixel
   - `I` : Switch to Eyedropper / Pipette tool (or hold `Alt` while in Draw mode)
