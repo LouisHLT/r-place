@@ -16,9 +16,11 @@ resource "google_billing_budget" "project" {
   billing_account = var.billing_account
   display_name    = var.project_id
 
+  # Credits (free trial) are excluded: the budget follows the real usage, so the alerts fire
+  # even while the credits pay the bill.
   budget_filter {
     projects               = ["projects/${data.google_project.current.number}"]
-    credit_types_treatment = "INCLUDE_ALL_CREDITS"
+    credit_types_treatment = "EXCLUDE_ALL_CREDITS"
     calendar_period        = "MONTH"
   }
 
