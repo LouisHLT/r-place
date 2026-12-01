@@ -1,0 +1,41 @@
+/* ==========================================================================
+   Tool rail (left): tools, then view actions. The active tool is filled
+   with the accent; tooltips give the name and the shortcut.
+   ========================================================================== */
+
+.tool-rail {
+  position: fixed;
+  z-index: 15;
+  left: var(--gap);
+  top: 50%;
+  transform: translateY(-50%);
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 4px;
+}
+
+.tool-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border-radius: var(--radius-sm);
+  color: var(--text-2);
+  transition: background-color 0.12s, color 0.12s;
+}
+.tool-btn:hover { background: var(--surface-hover); color: var(--text); }
+.tool-btn:active { background: var(--surface-pressed); }
+.tool-btn.active { background: var(--accent-soft); color: var(--accent); }
+
+/* The grid toggle shows its state more quietly than a tool. */
+#btn-toggle-grid.active { background: transparent; color: var(--text); }
+#btn-toggle-grid:not(.active) { color: var(--text-3); }
+
+.rail-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--border);
+}

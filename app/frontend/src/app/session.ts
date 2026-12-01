@@ -12,7 +12,7 @@
 
 import { authManager, type UserProfile } from '../services/auth.js';
 import { ensureFirebaseSession, getFirebaseIdToken, isFirebaseEnabled, onFirebaseUserChange } from '../services/firebase.js';
-import { env } from '../config/env.js';
+import { DEMO_MODE, env } from '../config/env.js';
 import {
   TokenBucket,
   availableTokens,
@@ -91,7 +91,7 @@ export class Session {
 
   public login(): void {
     // Real Discord OAuth2 when the application ID was built in; simulated login in local dev only.
-    authManager.loginWithDiscord(env.VITE_DISCORD_CLIENT_ID || undefined);
+    authManager.loginWithDiscord(DEMO_MODE ? undefined : env.VITE_DISCORD_CLIENT_ID || undefined);
   }
 
   public logout(): void {

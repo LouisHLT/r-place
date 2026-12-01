@@ -1,0 +1,77 @@
+/* ==========================================================================
+   Navigation: coordinates (bottom left, click to jump), overview minimap
+   and zoom (bottom right).
+   ========================================================================== */
+
+.coord-pill {
+  position: fixed;
+  z-index: 15;
+  left: var(--gap);
+  bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 36px;
+  padding: 0 12px 0 10px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}
+.coord-pill:hover { color: var(--text); background: var(--surface-hover); }
+.coord-pill .lucide { width: 15px; height: 15px; color: var(--text-3); }
+#coord-label { min-width: 76px; }
+
+.nav-stack {
+  position: fixed;
+  z-index: 15;
+  right: var(--gap);
+  bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 8px;
+}
+
+.minimap {
+  padding: 6px;
+}
+.minimap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0 0 4px 4px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+}
+.minimap-header .lucide { transition: transform 0.15s; }
+.minimap.collapsed .minimap-header { padding-bottom: 0; }
+.minimap.collapsed .minimap-header .lucide { transform: rotate(-90deg); }
+.minimap.collapsed .minimap-body { display: none; }
+.minimap-body {
+  line-height: 0;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+}
+#minimap-canvas {
+  display: block;
+  cursor: pointer;
+  touch-action: none;
+}
+
+.zoom-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+}
+.zoom-group .bar-sep { margin: 4px 2px; }
+.zoom-text {
+  min-width: 48px;
+  text-align: center;
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-2);
+}

@@ -27,11 +27,11 @@ export const PENDING_TIMEOUT_MS = 20_000;
  * Colours of the drawing surface. A 2D canvas is painted from code, not styled by CSS, so they live
  * here, next to the code that paints them. The page around the canvas is styled in src/styles.
  */
-const BACKGROUND_COLOR = '#18181b';
+const BACKGROUND_COLOR = '#e4e4e7'; // the desk around the sheet (styles/base.css --bg-app)
 const LOADED_COLOR = '#ffffff';
-const UNLOADED_COLOR = '#d4d4d8';
-const BORDER_COLOR = '#484852';
-const SELECTION_COLOR = '#06b6d4';
+const UNLOADED_COLOR = '#ececf0'; // a chunk still loading: lighter than the desk, not white
+const BORDER_COLOR = '#c4c4cc';
+const SELECTION_COLOR = '#2563eb'; // styles/base.css --accent
 const PENDING_ALPHA = 0.55;
 
 /** A pixel of a chunk snapshot, in chunk-local coordinates. */

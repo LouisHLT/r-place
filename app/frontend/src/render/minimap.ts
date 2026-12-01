@@ -106,11 +106,11 @@ export class Minimap {
     ctx.save();
     ctx.clearRect(0, 0, canvasPx, canvasPx);
 
-    // 1. Background grid bounds (10,000 x 10,000 canvas)
-    ctx.fillStyle = '#18181b';
+    // 1. The whole 10,000 x 10,000 canvas, white like the drawing surface.
+    ctx.fillStyle = '#ffffff';
     ctx.fillRect(0, 0, canvasPx, canvasPx);
 
-    ctx.strokeStyle = '#3f3f46';
+    ctx.strokeStyle = '#e4e4e7';
     ctx.lineWidth = 1 * dpr;
     ctx.strokeRect(0, 0, canvasPx, canvasPx);
 
@@ -138,10 +138,10 @@ export class Minimap {
     const boxH = Math.max(4 * dpr, (frustumMaxY - frustumMinY) * scale);
 
     // 4. Highlight Frustum Box
-    ctx.fillStyle = 'rgba(6, 182, 212, 0.25)'; // translucent cyan
+    ctx.fillStyle = 'rgba(37, 99, 235, 0.12)'; // accent, translucent
     ctx.fillRect(boxX, boxY, boxW, boxH);
 
-    ctx.strokeStyle = '#06b6d4'; // bright cyan border
+    ctx.strokeStyle = '#2563eb'; // accent
     ctx.lineWidth = 1.5 * dpr;
     ctx.strokeRect(boxX, boxY, boxW, boxH);
 

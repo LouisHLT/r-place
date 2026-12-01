@@ -56,7 +56,7 @@ export class Drawing {
 
     // Nothing is queued offline: a pixel shown but never sent would vanish on the next reload.
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
-      toast('⚠️ You are offline: the pixel was not sent.', 'error');
+      toast('You are offline: the pixel was not sent.', 'error');
       return;
     }
 

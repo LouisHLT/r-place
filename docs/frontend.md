@@ -26,13 +26,14 @@ This document describes the reactive web frontend for the collaborative pixel ca
 
 ### B. Pixel Inspection (Issue #82, C07 §3.5)
 - Inspecting a pixel selects it and fills the Inspector panel:
-  - **Inspection Triggers**: Right-click on any pixel, or select the `🔍 Inspect` tool in the dock (shortcut `V`) and click or tap a pixel.
+  - **Inspection Triggers**: Right-click on any pixel, or select the Inspect tool in the tool rail (shortcut `V`) and click or tap a pixel.
   - **No Drawing Conflict**: Drawing a pixel does not select it.
-  - **Visual Selection Reticle**: A cyan frame (`#06b6d4`) is drawn around the selected pixel.
+  - **Visual Selection Reticle**: A blue frame (`#2563eb`, the accent) is drawn around the selected pixel.
   - **Empty Pixels**: Shown as "Empty (unpainted)", "Never modified", `#ffffff (default)`.
   - **Painted Pixels**: Author (Discord username), local time of the last update, and hex color with a swatch.
-  - **Deselection**: The `✕` button or `Escape` clears the selection.
-  - **Placement**: bottom-right on a wide screen. Below 1280 px it floats above the dock and only shows while a pixel is selected (class `is-empty` otherwise).
+  - **Use this color**: a button of the panel makes the inspected colour the current one and switches to the Draw tool.
+  - **Deselection**: The close button or `Escape` clears the selection.
+  - **Placement**: top right, under the top bar, and only while a pixel is selected (class `is-empty` otherwise).
 
 ### C. Configurable Brush Tool & Stroke Validation (Issue #83, C07 §3.6)
 - **Brush sizes**: `1px` (1 pixel), `3px` (9 pixels), `5px` (25 pixels), `9px` (81 pixels).
@@ -41,12 +42,12 @@ This document describes the reactive web frontend for the collaborative pixel ca
   - A pointer that moves further pans instead, and a second finger turns the gesture into a pinch, so a drag or a pinch never draws by accident and holding the button never draws in bursts.
 - **Stroke Larger Than Limit Explained, Not Cut**:
   - The budget is the worker's own bucket (`ratelimits/{userId}`, `domain/tokens.ts`): at most `limit` tokens (20 by default, or the `/admin ratelimit` override), refilled continuously at `limit` per minute, shared with the Discord `/draw`.
-  - A brush needing more pixels than the limit (5px: 25, 9px: 81 at the default 20) is flagged by a `⚠️` on its button and in the brush hint.
+  - A brush needing more pixels than the limit (5px: 25, 9px: 81 at the default 20) is drawn with a dashed outline in the brush selector, and the brush hint turns red.
   - Such a stroke is refused with an explanatory toast (`Stroke exceeds max capacity (25 pixels requested, max capacity is 20 pixels). Reduce brush size (1px or 3px). The stroke is not truncated to preserve artwork integrity.`) rather than clipped. A stroke with too few tokens left says how many seconds to wait.
   - **Deduplicated Error Toasts with Red Pulse**: Repeated errors re-trigger a red pulse (`toast-blink-red`) on the existing toast and shake the token gauge (`tokens-alert`) instead of stacking toasts.
 - **Canvas Pause State (Admin Override)**:
   - The client listens to `config/system`.
-  - When an admin runs `/admin pause`, a red banner appears (`Canvas Paused — Drawing is temporarily suspended by an administrator`), and any draw attempt is refused with a toast until `/admin resume`.
+  - When an admin runs `/admin pause`, an amber banner appears under the top bar (`Canvas paused by an administrator: drawing is suspended.`), and any draw attempt is refused with a toast until `/admin resume`.
 - **Global Reset (`/admin clear`)**:
   - The client watches `lastClearedAt` in `config/system`.
   - When it changes, `renderer.clearAll()` wipes all pixels, the pending pixels and the selection (loaded chunks stay loaded, now white), and a toast says the canvas was cleared by an administrator.
@@ -65,7 +66,7 @@ This document describes the reactive web frontend for the collaborative pixel ca
   - `0` or `C` : Recenter on (5000, 5000)
   - `J` : Jump to coordinates
   - `?` : Shortcuts help
-  - `Escape` : Close the open modal or palette, otherwise deselect the inspected pixel
+  - `Escape` : Close the open modal, otherwise deselect the inspected pixel
 - **Pointer Rules** (Pointer Events, the same for mouse, pen and touch, `ui/input.ts`):
   - A click or tap that does not move applies the active tool (Draw, Inspect or Pick) on release.
   - A drag beyond 6 CSS pixels pans the view, with any tool.
@@ -76,34 +77,35 @@ This document describes the reactive web frontend for the collaborative pixel ca
   - 2 fingers: pinch zooms and pans at the same time. The finger left on the screen after a pinch keeps panning and never draws.
 
 ### E. Minimap Radar, Coordinate Jump & URL Deep Linking
-- **Minimap Radar (`140 × 140`)**:
-  - Bottom-left, shows the complete 10,000 × 10,000 canvas in miniature, with the current viewport in cyan.
+- **Overview minimap (`168 × 168`)**:
+  - Bottom right, above the zoom controls: the complete 10,000 × 10,000 canvas in miniature, with the current viewport in blue.
   - Clicking or dragging on it centers the main canvas on that location.
-  - Collapsible with the `▾` toggle. Hidden below 1024 px wide.
+  - Collapsible with its chevron. Hidden below 960 px wide.
 - **Coordinate Jump & URL Hash Deep Linking**:
-  - The coordinate label, the `Jump` button or `J` opens a modal to jump to any `(X, Y)` and zoom level.
+  - The coordinates pill (bottom left) or `J` opens a modal to jump to any `(X, Y)` and zoom level.
   - The viewport syncs with the URL hash (`#x=5000&y=5000&z=1`), so a link opens the same view.
 - **Canvas View PNG Export**:
-  - The `📷 Export` dock button downloads the current viewport as a PNG.
+  - The Export button of the tool rail downloads the current viewport as a PNG.
 
 ### F. Quality-of-Life Tools (Eyedropper, Recent Colors, Offline Mode)
 - **Pick / Eyedropper Tool (`I` or `Alt + Click`)**:
   - Clicking a pixel samples its color (`renderer.getPixelColor(x, y)`), selects it, adds it to the recent colors and switches back to the Draw tool.
 - **Recent Colors**:
-  - The 6 most recently used colors, kept in `localStorage` (`pixel_canvas_recent_colors`), shown under the 16-color palette.
-- **Quick Eraser (`E` key or dock button)**:
+  - The 6 most recently used colors, kept in `localStorage` (`pixel_canvas_recent_colors`), shown next to the 16-color palette in the colour bar.
+- **Quick Eraser (`E` key or tool rail button)**:
   - Sets the drawing color to blank white (`#ffffff`).
 - **Offline Detection**:
-  - `online` / `offline` events show or hide a `⚠️ Offline` badge in the top HUD. Offline, a stroke is refused with a toast: nothing is queued, so nothing is shown that the server will never have.
-- **Personal Contribution Counter (`🎯 N px`)**:
+  - `online` / `offline` events show or hide an `Offline` badge in the top bar (the live dot turns amber). Offline, a stroke is refused with a toast: nothing is queued, so nothing is shown that the server will never have.
+- **Personal Contribution Counter (`N px`)**:
   - Pixels sent by the user and accepted by the proxy (202), persisted in `localStorage`.
 
 ### G. Responsive Layout (`styles/responsive.css`)
-- **≤ 1600 px**: dock buttons show their icon only.
-- **≤ 1280 px**: the pixel counter and grid-size badge are hidden; the inspector floats above the dock, only while a pixel is selected.
-- **≤ 1024 px**: compact top HUD (no `Jump` button or tiles badge); the minimap is hidden, drag and pinch navigate instead.
-- **≤ 640 px** (phones): full-width top bar and dock (the dock scrolls horizontally, color first); the Pan tool, eraser, export and the 5px / 9px brushes leave the dock.
-- **`(hover: none)`** (touch screens): no shortcuts button and no hover effects.
+- **Layout**: top bar (identity and live status left, pixel budget and account right), tool rail on the left (tools, eraser, grid, export, each with a tooltip giving its shortcut), colour bar at the bottom centre (active colour, the 16-colour palette always visible, recent colours, brush), coordinates bottom left, minimap and zoom bottom right, inspector top right. Icons are [Lucide](https://lucide.dev) (`ui/icons.ts`).
+- **≤ 1180 px**: the colour bar drops the hex label and the recent colours.
+- **≤ 960 px**: the minimap, the grid size and the pixel counter are hidden; drag and pinch navigate.
+- **≤ 760 px**: the coordinates go; the zoom controls move above the colour bar.
+- **≤ 640 px** (phones): compact top bar; the colour bar spans the width and scrolls; the Pan tool, export and the 5px / 9px brushes are hidden; no zoom buttons (pinch).
+- **`(hover: none)`** (touch screens): no tooltips, no shortcuts button and no hover effects.
 
 ---
 
@@ -122,6 +124,9 @@ npm test
 
 # Run local development server
 npm run dev
+
+# Same, with the cloud simulated (see app/frontend/README.md#demo-mode)
+npm run dev:demo
 
 # Type check, then build the production bundle (dist/, what Hosting serves)
 npm run build
@@ -153,7 +158,7 @@ In accordance with [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and 
 
 - **Asynchronous Pipeline**: The client never writes to Firestore. Each stroke is posted to `<VITE_API_GATEWAY_URL>/draw` (default `/api/draw`), which API Gateway forwards to `web-draw-proxy`.
 - **Discord Login Required**: With a remote gateway, a stroke without a Firebase ID token is refused with `Sign in with Discord to draw.`
-- **Token Bucket HUD Indicator**: `🪙 N/limit`, read live from the user's own `ratelimits/{userId}` document and computed with the worker's formula, so it is right after a reload or a Discord `/draw`; a progress bar shows the next token.
+- **Token Bucket HUD Indicator**: `N/limit` next to a coins icon, read live from the user's own `ratelimits/{userId}` document and computed with the worker's formula, so it is right after a reload or a Discord `/draw`; a progress bar shows the next token.
 - **Error Handling**: A stroke with too few tokens, a 429 or any error answer shows a toast. A 2xx other than 202 means the request did not reach the API Gateway (typically the Hosting SPA fallback serving `index.html`), and the toast says so.
 - **Build-Time Configuration**: `import.meta.env` must be written as one expression (`(import.meta as …).env?.VITE_…`) for Vite to inline it. Read through a variable holding `import.meta`, it stays undefined in the bundle (#191).
 

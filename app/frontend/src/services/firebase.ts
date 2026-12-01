@@ -7,7 +7,7 @@
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getAuth, type Auth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
-import { env } from '../config/env.js';
+import { DEMO_MODE, env } from '../config/env.js';
 
 export interface FirebaseInstance {
   app: FirebaseApp;
@@ -17,10 +17,10 @@ export interface FirebaseInstance {
 
 let cachedInstance: FirebaseInstance | null = null;
 
-/** Firebase web configuration from the build (config/env.ts); null without VITE_FIREBASE_PROJECT_ID. */
+/** Firebase web configuration from the build (config/env.ts); null without VITE_FIREBASE_PROJECT_ID or in demo mode. */
 export function getFirebaseConfig(): Record<string, string> | null {
   const projectId = env.VITE_FIREBASE_PROJECT_ID;
-  if (!projectId) {
+  if (!projectId || DEMO_MODE) {
     return null;
   }
 

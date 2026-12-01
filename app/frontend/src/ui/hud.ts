@@ -8,7 +8,7 @@ import { dom, setVisible } from './dom.js';
 import type { CanvasStatus } from '../app/canvas-status.js';
 
 export function renderTokens(available: number, limit: number): void {
-  dom.tokensDisplay.textContent = `🪙 ${Math.floor(available)}/${limit}`;
+  dom.tokensDisplay.textContent = `${Math.floor(available)}/${limit}`;
   const fill = dom.tokenProgressFill;
   if (fill) {
     // Full bar when the bucket is full, otherwise the progress towards the next token.
@@ -22,8 +22,8 @@ export function renderBrushHint(pixelsPerStroke: number, limit: number): void {
   const hint = dom.brushHint;
   const tooLarge = pixelsPerStroke > limit;
   hint.textContent = tooLarge
-    ? `${pixelsPerStroke} pixels / stroke ⚠️ (Exceeds max capacity of ${limit})`
-    : `${pixelsPerStroke} pixel${pixelsPerStroke > 1 ? 's' : ''} / stroke (${pixelsPerStroke} token${pixelsPerStroke > 1 ? 's' : ''})`;
+    ? `${pixelsPerStroke} px: above your ${limit} budget`
+    : `${pixelsPerStroke} pixel${pixelsPerStroke > 1 ? 's' : ''} per click`;
   hint.classList.toggle('warning', tooLarge);
 }
 
@@ -32,23 +32,25 @@ export function renderZoom(zoom: number): void {
 }
 
 export function renderListenedTiles(count: number): void {
-  dom.streamStatus.textContent = `⚡ ${count} tiles`;
+  dom.streamStatus.textContent = `${count} tile${count === 1 ? '' : 's'}`;
 }
 
 export function renderCoordinates(world: { x: number; y: number } | null): void {
-  dom.coordDisplay.textContent = world ? `X: ${world.x} , Y: ${world.y}` : 'X: — , Y: —';
+  dom.coordLabel.textContent = world ? `${world.x}, ${world.y}` : '—, —';
 }
 
 export function renderPaused(paused: boolean): void {
   setVisible(dom.pauseBanner, paused);
+  document.body.classList.toggle('is-paused', paused);
 }
 
 export function renderNetwork(online: boolean): void {
   setVisible(dom.networkStatus, !online);
+  document.body.classList.toggle('is-offline', !online);
 }
 
 export function renderPixelCount(count: number): void {
-  if (dom.statPixelsPainted) dom.statPixelsPainted.textContent = `🎯 ${count} px`;
+  if (dom.statPixelsPainted) dom.statPixelsPainted.textContent = `${count.toLocaleString('en-US')} px`;
 }
 
 export function renderCanvasStatus(status: CanvasStatus): void {

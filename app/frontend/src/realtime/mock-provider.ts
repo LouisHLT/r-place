@@ -20,9 +20,9 @@ import type { DrawnPixel } from '../domain/brush.js';
  * Allows simulating bidirectional real-time draws (e.g. Discord bot events) and system pause.
  */
 export class MockRealtimeProvider implements RealtimeSubscriptionProvider {
-  private listeners: Map<string, Set<ChunkUpdateCallback>> = new Map();
-  private chunkState: Map<string, Record<string, RemotePixel>> = new Map();
-  private systemState: SystemState = { paused: false };
+  protected listeners: Map<string, Set<ChunkUpdateCallback>> = new Map();
+  protected chunkState: Map<string, Record<string, RemotePixel>> = new Map();
+  protected systemState: SystemState = { paused: false };
   private systemListeners: Set<SystemStateCallback> = new Set();
 
   public subscribe(chunkId: string, onUpdate: ChunkUpdateCallback): UnsubscribeCallback {

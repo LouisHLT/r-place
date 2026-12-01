@@ -1,135 +1,71 @@
 /* ==========================================================================
    Responsive layout
-   Laptop: dock icons only. Tablet: secondary badges go, the inspector floats
-   above the dock only while a pixel is selected. Phone: full-width bars at the
-   top and bottom, a scrollable dock, no minimap (pinch and drag replace it).
+   ≤ 1180 px: the colour bar drops the hex label and the recent colours.
+   ≤ 960 px: the minimap goes (drag and pinch navigate), the meta read-outs too.
+   ≤ 640 px (phone): compact top bar, the colour bar spans the width and
+   scrolls, the rail keeps the tools that need a tap, the right column and
+   the toasts sit under the top bar.
    ========================================================================== */
-.hud-top, .hud-dock, .hud-inspector, .hud-minimap, .toast-container, .hud-banner, .palette-popover {
-  max-width: calc(100vw - 16px);
+
+@media (max-width: 1180px) {
+  .color-hex, .recent-colors { display: none; }
 }
 
-.btn-dock, .btn-brush, .btn-hud-icon, .badge { white-space: nowrap; }
-
-/* Below this width the dock with its labels would run under the minimap and the inspector. */
-@media (max-width: 1600px) {
-  .hud-dock .btn-text { display: none; }
-  .btn-dock { padding: 8px 10px; }
+@media (max-width: 960px) {
+  .minimap, #canvas-size, #stat-pixels-painted { display: none; }
+  .brush-hint { display: none; }
+  :root { --nav-stack-h: 60px; }
 }
 
-@media (max-width: 1280px) {
-  #stat-pixels-painted, #canvas-size { display: none; }
-
-  /* The corner inspector would overlap the dock: it floats above it, only while a pixel is selected. */
-  .hud-inspector {
-    right: 50%;
-    transform: translateX(50%);
-    bottom: 92px;
-    width: min(320px, calc(100vw - 16px));
-  }
-  .hud-inspector.is-empty { display: none; }
-}
-
-@media (max-width: 1024px) {
-  .hud-top { gap: 8px; padding: 8px 12px; }
-  .hud-center { gap: 6px; }
-  .hud-center .hud-divider, #btn-goto, #stream-status { display: none; }
-  .btn-shortcuts-pill span { font-size: 0; }
-  .btn-shortcuts-pill span::before { content: "?"; font-size: 13px; }
-
-  /* The dock no longer fits beside it: drag and pinch navigate instead. */
-  .hud-minimap { display: none; }
+@media (max-width: 760px) {
+  .coord-pill { display: none; }
+  .color-bar { bottom: calc(var(--gap) + 48px + env(safe-area-inset-bottom)); }
+  .toast-container { bottom: calc(var(--gap) + 132px + env(safe-area-inset-bottom)); }
+  .nav-stack { left: 50%; right: auto; transform: translateX(-50%); }
 }
 
 @media (max-width: 640px) {
-  .hud-top {
-    top: calc(8px + env(safe-area-inset-top));
-    width: calc(100% - 16px);
-    padding: 6px 8px;
-    border-radius: 14px;
-    gap: 6px;
-  }
-  .hud-app-name, .hud-zoom-group, .btn-shortcuts-pill { display: none; }
-  .hud-center { flex: 1; justify-content: center; min-width: 0; }
-  .coord-pill { padding: 4px 8px; font-size: 11px; }
-  .coord-pill .pill-icon { display: none; }
-  .tokens-container { min-width: 56px; }
-  .btn-discord { padding: 8px; }
+  :root { --gap: 8px; --topbar-h: 44px; }
+
+  .topbar-group { gap: 8px; padding: 0 6px 0 10px; }
+  .brand-name, .topbar-sep, #live-status { display: none; }
   .btn-discord span { display: none; }
-  .user-display { padding: 4px 8px; gap: 6px; }
-  .user-name-text { max-width: 84px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .btn-discord { width: 34px; padding: 0; }
+  .user-name { max-width: 90px; }
+  #btn-shortcuts { display: none; }
 
-  .hud-banner {
-    top: calc(60px + env(safe-area-inset-top));
-    width: calc(100% - 16px);
-    padding: 6px 12px;
-    font-size: 12px;
-    justify-content: center;
-    text-align: center;
-  }
+  .tool-rail { top: calc(var(--gap) * 2 + var(--topbar-h) + env(safe-area-inset-top)); transform: none; }
+  #tool-pan, #btn-export-view { display: none; }
 
-  .hud-dock {
-    left: 8px;
-    right: 8px;
-    bottom: calc(8px + env(safe-area-inset-bottom));
+  .color-bar {
+    left: var(--gap);
+    right: var(--gap);
+    bottom: calc(var(--gap) + env(safe-area-inset-bottom));
     transform: none;
-    border-radius: 16px;
-    padding: 6px;
-    gap: 6px;
-    justify-content: space-between; /* spreads when it fits, starts at the left when it scrolls */
     overflow-x: auto;
     scrollbar-width: none;
-    -webkit-overflow-scrolling: touch;
   }
-  .hud-dock::-webkit-scrollbar { display: none; }
-  .dock-group { flex-shrink: 0; }
-  /* Colour first, so it is always on screen. Pan is any drag, export and the brushes above
-     the 20-pixel quota are desktop extras: they leave the phone dock. */
-  .color-dock-group { order: -1; }
-  .dock-divider, #tool-pan, #btn-quick-eraser, #btn-export-view,
+  .color-bar::-webkit-scrollbar { display: none; }
+  .color-bar > * { flex-shrink: 0; }
+  .active-swatch { width: 36px; height: 36px; }
   .btn-brush[data-size="5"], .btn-brush[data-size="9"] { display: none; }
-  .btn-dock { padding: 10px; min-width: 40px; justify-content: center; }
-  .btn-brush { padding: 9px 8px; }
-  .color-hex-text, .palette-arrow { display: none; }
-  .btn-active-color-swatch { padding: 6px; }
 
-  .palette-popover {
-    left: 8px;
-    right: 8px;
-    width: auto;
-    bottom: calc(72px + env(safe-area-inset-bottom));
-    transform: none;
-    animation: popover-rise 0.15s ease-out;
-  }
+  .nav-stack { display: none; }
+  :root { --nav-stack-h: 90px; }
 
-  .hud-inspector {
-    bottom: calc(72px + env(safe-area-inset-bottom));
-    padding: 10px 14px;
-  }
-  .inspector-header { margin-bottom: 6px; }
-  .inspector-body { display: grid; grid-template-columns: 1fr 1fr; column-gap: 12px; }
-  .info-row { flex-direction: column; align-items: flex-start; gap: 2px; }
+  .side-stack { left: calc(var(--gap) + 46px); right: calc(var(--gap) - 10px); width: auto; }
+  .banner { white-space: normal; width: calc(100% - 2 * var(--gap)); }
 
-  .hud-minimap { display: none; }
+  .toast-container { bottom: calc(var(--gap) + 76px + env(safe-area-inset-bottom)); }
+  .canvas-hint { top: auto; bottom: calc(var(--gap) + 76px + env(safe-area-inset-bottom)); }
 
-  .toast-container {
-    top: calc(60px + env(safe-area-inset-top));
-    left: 8px;
-    right: 8px;
-    align-items: center;
-  }
-  .toast { max-width: 100%; font-size: 12px; padding: 8px 12px; }
-
-  .modal-card { padding: 18px; }
   .shortcuts-grid { grid-template-columns: 1fr; }
+  .form-grid { grid-template-columns: 64px 1fr; }
 }
 
-@keyframes popover-rise {
-  from { opacity: 0; transform: translateY(8px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-
-/* Touch screens: no keyboard, no hover. */
+/* Touch screens: no hover, so no tooltip and no hover zoom on the swatches. */
 @media (hover: none) {
-  .btn-shortcuts-pill { display: none; }
-  .btn-dock:hover, .hud-pill:hover, .btn-hud-icon:hover, .btn-active-color-swatch:hover { transform: none; }
+  [data-tip]::after { display: none; }
+  .swatch:hover { transform: none; }
+  #btn-shortcuts { display: none; }
 }

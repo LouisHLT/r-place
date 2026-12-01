@@ -10,6 +10,8 @@
  * - VITE_FIREBASE_*: Firebase web configuration; without VITE_FIREBASE_PROJECT_ID, the in-memory
  *   provider is used and nothing is persisted.
  * - VITE_DISCORD_CLIENT_ID: Discord application ID; without it, a simulated login (local dev only).
+ * - VITE_DEMO_MODE: `true` (`npm run dev:demo`, .env.demo) simulates the cloud locally: no Firebase, no
+ *   request to the API, strokes applied after a delay, simulated players and admin controls.
  */
 
 export type BuildEnv = Record<string, string | undefined>;
@@ -17,3 +19,6 @@ export type BuildEnv = Record<string, string | undefined>;
 const viteEnv = (import.meta as unknown as { env?: BuildEnv }).env;
 
 export const env: BuildEnv = viteEnv ?? (typeof process !== 'undefined' ? process.env : {});
+
+/** Local demo: the cloud is simulated (realtime/demo-provider.ts, app/demo.ts). */
+export const DEMO_MODE = env.VITE_DEMO_MODE === 'true';
