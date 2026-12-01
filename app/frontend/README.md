@@ -12,6 +12,7 @@ Requirements: Node.js 22 and npm.
 cd app/frontend
 npm install       # Vite, TypeScript, Firebase SDK
 npm run dev       # dev server on http://localhost:5173
+npm run dev:demo  # same, with the cloud simulated (see "Demo mode" below)
 npm test          # tsc into .test-build/, then the node:test suites
 npm run build     # type check, then the production bundle in dist/
 npm run preview   # serve the production build locally
@@ -27,6 +28,9 @@ VITE_API_GATEWAY_URL=/api
 
 # Discord application client ID. Omitted: a simulated Discord login is used (local dev only)
 VITE_DISCORD_CLIENT_ID=
+
+# Demo mode (.env.demo, `npm run dev:demo`): the cloud is simulated locally
+VITE_DEMO_MODE=
 
 # Firebase web configuration for the Firestore listeners. Omitted: in-memory MockRealtimeProvider
 VITE_FIREBASE_PROJECT_ID=teampasx-cloudnative-dev
@@ -51,6 +55,7 @@ app/frontend/
 ├── tsconfig.json         strict TypeScript; tests compile to .test-build/ (not served)
 ├── firebase.json         Firebase Hosting: dist/, SPA rewrite, cache headers
 ├── .env.example          build-time variables (above)
+├── .env.demo             demo mode values (`npm run dev:demo`)
 └── src/
     ├── main.ts           entry point: builds the objects and wires them, no logic of its own
     ├── config/           env.ts: the only place that reads import.meta.env
@@ -60,17 +65,20 @@ app/frontend/
     │                     grid), minimap.ts
     ├── realtime/         Firestore listeners: realtime-manager.ts (visible chunks, system state,
     │                     own rate-limit bucket), firestore-provider.ts, mock-provider.ts (local dev
-    │                     and tests), create-provider.ts (picks one)
+    │                     and tests), demo-provider.ts (demo mode: simulated worker, admin,
+    │                     artwork), create-provider.ts (picks one)
     ├── services/         outside world: api.ts (POST /draw), auth.ts (Discord OAuth2),
     │                     firebase.ts (Firebase app, sign-in)
     ├── app/              behaviour: view.ts (viewport, frames, URL hash), session.ts (login,
     │                     Firebase user, budget), drawing.ts (a stroke, pending expiry),
-    │                     system-state.ts (pause, clear), canvas-status.ts (loading / sign-in card)
-    ├── ui/               DOM only: dom.ts (every element), hud.ts, toast.ts, toolbar.ts,
-    │                     palette-panel.ts, modals.ts, inspector-panel.ts, input.ts (pointer,
-    │                     wheel, keyboard)
-    ├── styles/           index.css imports one file per component: base, hud, dock, palette,
-    │                     inspector, minimap, modals, toast, responsive, canvas-overlay, utilities
+    │                     system-state.ts (pause, clear), canvas-status.ts (loading / sign-in card),
+    │                     demo.ts (demo mode: simulated players and control panel)
+    ├── ui/               DOM only: dom.ts (every element), icons.ts (Lucide), hud.ts, toast.ts,
+    │                     toolbar.ts, palette-panel.ts, modals.ts, inspector-panel.ts, input.ts
+    │                     (pointer, wheel, keyboard)
+    ├── styles/           index.css imports one file per component: base (theme), tooltip, topbar,
+    │                     tool-rail, color-bar, navigation, inspector, modals, toast,
+    │                     canvas-overlay, demo, responsive, utilities
     └── tests/            cross-cutting tests: integration, Firestore rules
 ```
 
@@ -84,44 +92,72 @@ the token bar) or as `data-cursor` on the canvas. The only colours in code are t
 
 ## Interface
 
+A white sheet on a neutral grey desk, light panels with a thin border, one blue accent. Icons are
+[Lucide](https://lucide.dev): `index.html` writes `<i data-lucide="…">` placeholders that
+`ui/icons.ts` turns into SVG at start-up (only the icons listed there are bundled).
+
 ```
 +-------------------------------------------------------------------------------------------+
-| 🎨 Pixel Canvas 10,000 × 10,000 | 📍 X, Y [Jump] | − 100% + [🎯 Center] | ⚡ N tiles |       |
-|                                 🪙 20/20 | 🎯 N px | [⌨️ Help] [Login with Discord]          |
-+-------------------------------------------------------------------------------------------+
-|                                                                                           |
-|                                   Canvas 2D (10,000 x 10,000)                             |
-|                                                                      +------------------+ |
-|                                                                      | Pixel Inspector  | |
-| +-------------+                                                      | Coordinates      | |
-| | World Radar |   +--------------------------------------------------+ Author           | |
-| | (minimap)   |   | Draw Inspect Pick Pan Eraser | 1px 3px 5px 9px | | Last Modified    | |
-| +-------------+   | ■ color | Grid Export                          | | Hex Color        | |
-|                   +--------------------------------------------------+ +------------------+ |
+| [Pixel Canvas 10,000 x 10,000 | * 288 tiles]          [coins 20/20 | N px | keys | Sign in] |
+|                                                                   +----------------------+ |
+| +----+                                                            | Pixel (x, y)       x | |
+| |Draw|  B                                                         | Author / Modified    | |
+| |Pick|  I, Alt+click                                              | Color                | |
+| |Insp|  V, right click                                            | [Use this color]     | |
+| |Pan |  H, Space                                                  +----------------------+ |
+| |----|                                                                   +-------------+ |
+| |Eras|  E                                                                | Overview    | |
+| |Grid|  G                                                                |  (minimap)  | |
+| |PNG |                                                                   +-------------+ |
+| +----+         +-------------------------------------------------+      [- 100% + | o]  |
+| [x, y]         | [colour] #ff0000 | 16 colours | recent | brush   |                       |
+|                +-------------------------------------------------+                       |
 +-------------------------------------------------------------------------------------------+
 ```
 
-- **Top HUD**: coordinates under the pointer (click it, `Jump` or `J` to jump to a position and
-  zoom), zoom controls (5% to 5000%) and `🎯 Center` (5000, 5000), live tiles badge (Firestore chunks
-  listened to), token gauge `🪙 N/limit` with its refill bar, pixels sent `🎯 N px`, `⌨️ Help`, Discord
-  login (or user name and `✕` to sign out), `⚠️ Offline` badge when the network drops.
+- **Top bar**: a live dot (green, amber while paused or offline) with the number of Firestore chunks
+  listened to, an `Offline` badge when the network drops; on the right the pixel budget `N/limit` with
+  the bar of the next pixel, the pixels sent, the shortcuts, Discord login (or the user name and sign
+  out).
+- **Tool rail** (left): Draw, Pick, Inspect, Pan, then Eraser (sets white `#ffffff`), Grid and Export
+  (PNG of the current view). Each button has a tooltip with its shortcut; the active tool is blue.
+- **Colour bar** (bottom centre): the active colour (click it for a custom colour), the 16-colour
+  palette, always visible, the 6 recent colours, and the brush: 1, 3, 5, 9 px. Brushes above the
+  budget (5 and 9 px at 20) have a dashed outline; the hint under them says what a click costs.
+  Picking a colour switches back to the Draw tool.
+- **Coordinates** (bottom left): the pixel under the pointer; click it, or press `J`, to jump to a
+  position and zoom.
+- **Overview and zoom** (bottom right): the whole grid with the current view in blue (click or drag
+  on it to move there; the chevron folds it), zoom 5% to 5000% and back to the centre (5000, 5000).
+- **Inspector** (top right, only while a pixel is selected): coordinates, author (Discord username),
+  time of the last change, colour, and `Use this color`. An unpainted pixel shows
+  `Empty (unpainted)` and `Never modified`. The inspected pixel gets a blue frame; close or `Esc`
+  clears it.
 - **URL hash**: the view syncs with `#x=…&y=…&z=…`, so a link opens the same place.
-- **Dock** (bottom center): tools `Draw` (`B`), `Inspect` (`V`), `Pick` (`I`), `Pan` (`H`),
-  `Eraser` (`E`, sets white `#ffffff`); brush sizes 1px, 3px, 5px ⚠️, 9px ⚠️; the active color, which
-  opens the 16-color palette, a custom color picker and the 6 recent colors; `Grid` (`G`) and
-  `📷 Export` (PNG of the current view).
-- **World Radar** (bottom left, 140 × 140): the whole grid with the current view in cyan. Click or
-  drag on it to move there; `▾` collapses it.
-- **Pixel Inspector** (bottom right): coordinates, author (Discord username), time of the last
-  change, color. An unpainted pixel shows `Empty (unpainted)` and `Never modified`. The inspected
-  pixel gets a cyan frame; `✕` or `Esc` clears it.
-- **Banner and toasts**: a red banner while an admin has paused the canvas (`/admin pause`), a toast
-  after `/admin clear`. Errors never stack: the existing error toast blinks red again and the token
-  gauge shakes.
-- **Canvas states**: grey areas are still loading, white areas are loaded; a card says "Loading the
-  canvas…" while nothing is loaded, asks to sign in when signed out, and a hint asks to zoom in when
-  the view shows more chunks than are listened to. A pixel just drawn is half transparent until the
-  server confirms it.
+- **Banner and toasts**: an amber banner while an admin has paused the canvas (`/admin pause`), a
+  toast after `/admin clear`. Toasts show above the colour bar, with an icon and a close button.
+  Errors never stack: the existing error toast blinks red again and the token gauge shakes.
+- **Canvas states**: light grey areas are still loading, white areas are loaded; a card says "Loading
+  the canvas…" while nothing is loaded, asks to sign in when signed out, and a hint asks to zoom in
+  when the view shows more chunks than are listened to. A pixel just drawn is half transparent until
+  the server confirms it.
+
+## Demo mode
+
+`npm run dev:demo` (`vite --mode demo`, values in `.env.demo`) runs the whole interface without the
+cloud, to try drawing locally:
+
+- no Firebase, no request to the API Gateway, and the Discord button signs in a simulated user;
+- a stroke is answered 202 at once, then applied after a delay, as POST `/draw` → Pub/Sub →
+  `draw-worker` → Firestore → snapshot would: the pixel stays half transparent, then turns solid;
+- the canvas starts with some artwork around (5000, 5000), and simulated players draw where you look;
+- the budget is the same token bucket as in production (20 pixels, refilled 20 per minute);
+- a **Demo mode** panel (top right) sets the other players (off, calm, busy), the worker latency, a
+  share of strokes the worker refuses (they disappear after 20 s with a warning), and plays the admin
+  commands: pause / resume and clear.
+
+`.env.demo` blanks the Firebase, Discord and gateway variables, so it wins over a local `.env`.
+Without `VITE_DEMO_MODE`, `npm run dev` keeps the plain in-memory provider.
 
 ## Input
 
@@ -149,18 +185,18 @@ finger left on the screen keeps panning.
 | `0` or `C` | Recenter on (5000, 5000) |
 | `J` | Jump to coordinates |
 | `?` | Shortcuts help |
-| `Esc` | Close the modal or palette, otherwise deselect |
+| `Esc` | Close the modal, otherwise deselect |
 
-The layout adapts to the screen (breakpoints at 1600, 1280, 1024 and 640 px, plus `hover: none`
-for touch screens): labels shrink to icons, the inspector moves above the dock and only shows
-while a pixel is selected, the minimap disappears below 1024 px, and on a phone the dock keeps the
-color, the tools and the 1px / 3px brushes.
+The layout adapts to the screen (breakpoints at 1180, 960, 760 and 640 px, plus `hover: none` for
+touch screens): the colour bar drops the hex label and the recent colours, the minimap disappears
+below 960 px, and on a phone the colour bar spans the width and scrolls, the rail keeps the tools a
+tap needs, and the 5px / 9px brushes and the zoom buttons go (pinch instead).
 
 ## Rules
 
 - **Discord login required**: drawing needs a Discord sign-in (a Firebase ID token sent to the
-  gateway). Without `VITE_DISCORD_CLIENT_ID`, the button signs in a simulated user `DiscordUser#XXXX`
-  for local work.
+  gateway). Without `VITE_DISCORD_CLIENT_ID`, or in demo mode, the button signs in a simulated user
+  `DiscordUser#XXXX` for local work.
 - **Token bucket**: the worker's own bucket, read live from `ratelimits/{discord id}`: 20 pixels at
   most by default (or the `/admin ratelimit` override), refilled continuously at that rate per minute,
   shared with the Discord `/draw`. Signing out and in, or reloading, does not reset it.

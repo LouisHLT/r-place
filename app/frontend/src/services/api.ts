@@ -3,7 +3,7 @@
  * Connects frontend brush strokes to the serverless event pipeline (Issue #76).
  */
 
-import { env } from '../config/env.js';
+import { DEMO_MODE, env } from '../config/env.js';
 
 export interface PixelPayload {
   x: number;
@@ -50,8 +50,10 @@ export function generateW3CTraceParent(): { traceParent: string; traceId: string
 
 export class DrawApiClient {
   private readonly baseUrl: string;
+  private readonly demo: boolean;
 
-  constructor(baseUrl?: string) {
+  constructor(baseUrl?: string, demo = false) {
+    this.demo = demo;
     if (baseUrl) {
       this.baseUrl = baseUrl;
     } else {
@@ -78,6 +80,12 @@ export class DrawApiClient {
 
     const { traceParent, traceId, spanId } = generateW3CTraceParent();
     const correlationId = `web-${Date.now()}-${traceId.substring(0, 8)}`;
+
+    if (this.demo) {
+      // Demo mode: the gateway answers 202 at once; the simulated worker applies the stroke later.
+      await new Promise((resolve) => setTimeout(resolve, 60));
+      return { status: 'accepted', eventId: `demo-${traceId.substring(0, 12)}`, correlationId, traceId, spanId, pixelCount: pixels.length };
+    }
 
     try {
       const headers: Record<string, string> = {
@@ -142,4 +150,4 @@ export class DrawApiClient {
   }
 }
 
-export const drawApiClient = new DrawApiClient();
+export const drawApiClient = new DrawApiClient(undefined, DEMO_MODE);

@@ -3,305 +3,254 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
-    <meta name="theme-color" content="#090a0f" />
-    <title>Pixel Canvas — Collaborative 10k × 10k Grid</title>
+    <meta name="theme-color" content="#f4f4f5" />
+    <title>Pixel Canvas: collaborative 10k × 10k grid</title>
     <link rel="stylesheet" href="./src/styles/index.css" />
   </head>
   <body>
-    <!-- Canvas display -->
+    <!-- Drawing surface -->
     <canvas id="viewport-canvas"></canvas>
 
     <!-- Canvas state: sign-in needed, session connecting, loading (src/app/canvas-status.ts, src/ui/hud.ts) -->
     <div id="canvas-overlay" class="canvas-overlay hidden" role="status" aria-live="polite">
       <div class="canvas-overlay-card">
-        <span id="canvas-overlay-spinner" class="canvas-overlay-spinner hidden" aria-hidden="true"></span>
+        <span id="canvas-overlay-spinner" class="canvas-overlay-spinner hidden" aria-hidden="true"><i data-lucide="loader-circle"></i></span>
         <p id="canvas-overlay-text" class="canvas-overlay-text"></p>
-        <button id="canvas-overlay-login" class="btn-discord hidden" type="button">Sign in with Discord</button>
+        <button id="canvas-overlay-login" class="btn btn-discord hidden" type="button">
+          <i data-lucide="log-in"></i><span>Sign in with Discord</span>
+        </button>
       </div>
     </div>
-    <div id="canvas-hint" class="canvas-hint hidden" role="status">Zoom in to load the grey areas</div>
+    <div id="canvas-hint" class="canvas-hint hidden" role="status">
+      <i data-lucide="zoom-in"></i><span>Zoom in to load the grey areas</span>
+    </div>
 
-    <!-- Top Floating Navigation Bar (HUD) -->
-    <header class="hud-top" id="hud-top">
-      <div class="hud-brand">
-        <span class="hud-logo">🎨</span>
-        <span class="hud-app-name">Pixel Canvas</span>
-        <span class="badge badge-brand" id="canvas-size">10,000 × 10,000</span>
+    <!-- Top bar -->
+    <header class="topbar" id="hud-top">
+      <div class="panel topbar-group">
+        <span class="brand-mark" aria-hidden="true"></span>
+        <span class="brand-name">Pixel Canvas</span>
+        <span class="topbar-meta" id="canvas-size">10,000 × 10,000</span>
+        <span class="topbar-sep"></span>
+        <span class="status-chip" id="live-status" data-tip="Firestore chunks listened to in real time" data-tip-pos="bottom">
+          <span class="status-dot"></span>
+          <span id="stream-status">0 tiles</span>
+        </span>
+        <span class="status-chip status-offline hidden" id="network-status">
+          <i data-lucide="wifi-off"></i><span>Offline</span>
+        </span>
       </div>
 
-      <div class="hud-center">
-        <!-- Interactive Coordinates Badge -->
-        <button id="coord-display" class="hud-pill coord-pill" title="Click to jump to coordinates">
-          <span class="pill-icon">📍</span>
-          <span class="pill-label">X: — , Y: —</span>
-        </button>
-        <button id="btn-goto" class="btn-hud-icon" title="Jump to coordinates (J)">
-          <span>Jump</span>
-        </button>
-
-        <span class="hud-divider"></span>
-
-        <!-- Zoom Controls -->
-        <div class="hud-zoom-group">
-          <button id="btn-zoom-out" class="btn-hud-icon" title="Zoom out (-)">−</button>
-          <span id="zoom-display" class="zoom-text">100%</span>
-          <button id="btn-zoom-in" class="btn-hud-icon" title="Zoom in (+)">+</button>
-          <button id="btn-reset-view" class="btn-hud-icon" title="Center View (0)">🎯 Center</button>
-        </div>
-
-        <span class="hud-divider"></span>
-
-        <!-- Live Sync Status -->
-        <span class="badge badge-live" id="stream-status" title="Active streaming Firestore chunks">⚡ 0 tiles</span>
-
-        <span class="hud-divider"></span>
-
-        <!-- Rate Limit Token Battery -->
-        <div class="tokens-container" title="Available drawing tokens (Max 20, refills +1 every 3s)">
-          <div class="tokens-header">
-            <span class="badge badge-tokens" id="tokens-display">🪙 20/20</span>
-          </div>
-          <div class="token-progress-bar">
-            <div class="token-progress-fill" id="token-progress-fill"></div>
+      <div class="panel topbar-group topbar-right">
+        <div class="tokens-container" data-tip="Pixel budget: refills continuously, shared with /draw on Discord" data-tip-pos="bottom">
+          <i data-lucide="coins"></i>
+          <div class="tokens-body">
+            <span class="tokens-value" id="tokens-display">20/20</span>
+            <span class="token-progress-bar"><span class="token-progress-fill" id="token-progress-fill"></span></span>
           </div>
         </div>
-
-        <span class="hud-divider"></span>
-
-        <!-- Stats & Network -->
-        <span class="badge badge-stat" id="stat-pixels-painted" title="Pixels painted by you in this session">🎯 0 px</span>
-        <span class="badge badge-network hidden" id="network-status" title="Network connection lost">⚠️ Offline</span>
-      </div>
-
-      <div class="hud-right">
-        <!-- Shortcuts Cheat Sheet Toggle -->
-        <button id="btn-shortcuts" class="btn-hud-icon btn-shortcuts-pill" title="Keyboard Shortcuts (?)">
-          <span>⌨️ Help</span>
+        <span class="topbar-meta" id="stat-pixels-painted" data-tip="Pixels you have painted" data-tip-pos="bottom">0 px</span>
+        <span class="topbar-sep"></span>
+        <button id="btn-shortcuts" class="icon-btn" type="button" aria-label="Keyboard shortcuts" data-tip="Shortcuts  ?" data-tip-pos="bottom">
+          <i data-lucide="keyboard"></i>
         </button>
-
-        <!-- Discord Authentication -->
-        <div class="hud-auth">
-          <button id="btn-discord-login" class="btn-discord" title="Sign in with Discord to paint with your identity">
-            <svg width="18" height="18" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M20.317 4.37a19.791 19.791 0 0 0-4.885-1.515.074.074 0 0 0-.079.037c-.21.375-.444.864-.608 1.25a18.27 18.27 0 0 0-5.487 0 12.64 12.64 0 0 0-.617-1.25.077.077 0 0 0-.079-.037A19.736 19.736 0 0 0 3.677 4.37a.07.07 0 0 0-.032.027C.533 9.046-.32 13.58.099 18.057a.082.082 0 0 0 .031.057 19.9 19.9 0 0 0 5.993 3.03.078.078 0 0 0 .084-.028c.462-.63.874-1.295 1.226-1.994.021-.041.001-.09-.041-.106a13.107 13.107 0 0 1-1.872-.892.077.077 0 0 1-.008-.128 10.2 10.2 0 0 0 .372-.292.074.074 0 0 1 .077-.01c3.929 1.793 8.18 1.793 12.061 0a.074.074 0 0 1 .078.01c.12.098.246.198.373.292a.077.077 0 0 1-.006.127 12.299 12.299 0 0 1-1.873.894.077.077 0 0 0-.041.107c.36.698.772 1.362 1.225 1.993a.076.076 0 0 0 .084.028 19.839 19.839 0 0 0 6.002-3.03.077.077 0 0 0 .032-.054c.5-5.177-.838-9.674-3.549-13.66a.061.061 0 0 0-.031-.028zM8.02 15.33c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.956-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.956 2.418-2.157 2.418zm7.975 0c-1.183 0-2.157-1.085-2.157-2.419 0-1.333.955-2.419 2.157-2.419 1.21 0 2.176 1.096 2.157 2.42 0 1.333-.946 2.418-2.157 2.418z"/>
-            </svg>
-            <span>Login with Discord</span>
+        <button id="btn-discord-login" class="btn btn-discord" type="button">
+          <i data-lucide="log-in"></i><span>Sign in with Discord</span>
+        </button>
+        <div id="user-display" class="user-display hidden">
+          <span class="user-avatar"><i data-lucide="user"></i></span>
+          <span id="user-name" class="user-name"></span>
+          <button id="btn-logout" class="icon-btn icon-btn-sm" type="button" aria-label="Sign out" data-tip="Sign out" data-tip-pos="bottom-end">
+            <i data-lucide="log-out"></i>
           </button>
-          <div id="user-display" class="user-display hidden">
-            <span class="user-avatar-badge">👾</span>
-            <span id="user-name" class="user-name-text"></span>
-            <button id="btn-logout" class="btn-logout" title="Sign out">✕</button>
-          </div>
         </div>
       </div>
     </header>
 
-    <!-- Global Pause Banner -->
-    <div id="pause-banner" class="hud-banner hidden">
-      <span class="banner-icon">⏸️</span>
-      <span class="banner-text">Canvas Paused — Drawing is temporarily suspended by an administrator</span>
+    <!-- Admin pause banner -->
+    <div id="pause-banner" class="banner hidden" role="status">
+      <i data-lucide="circle-pause"></i>
+      <span>Canvas paused by an administrator: drawing is suspended.</span>
     </div>
 
-    <!-- Floating Bottom Creative Dock (Main Ergonomic Toolbar) -->
-    <nav class="hud-dock" id="toolbar" role="toolbar" aria-label="Canvas Drawing Toolbar">
-      <!-- Tool Selection -->
-      <div class="dock-group" title="Tools">
-        <button id="tool-draw" class="btn-dock active" title="Draw Tool (B)">
-          <span class="btn-icon">✏️</span>
-          <span class="btn-text">Draw</span>
-        </button>
-        <button id="tool-inspect" class="btn-dock" title="Inspect Pixel (V or Right-Click)">
-          <span class="btn-icon">🔍</span>
-          <span class="btn-text">Inspect</span>
-        </button>
-        <button id="tool-pipette" class="btn-dock" title="Eyedropper / Pick Color (I or Alt+Click)">
-          <span class="btn-icon">💉</span>
-          <span class="btn-text">Pick</span>
-        </button>
-        <button id="tool-pan" class="btn-dock" title="Pan only: clicks never draw (H or hold Space). Dragging pans with any tool.">
-          <span class="btn-icon">✋</span>
-          <span class="btn-text">Pan</span>
-        </button>
-        <button id="btn-quick-eraser" class="btn-dock" title="Quick Eraser / Set color to White (E)">
-          <span class="btn-icon">🧹</span>
-          <span class="btn-text">Eraser</span>
-        </button>
-      </div>
-
-      <span class="dock-divider"></span>
-
-      <!-- Brush Size Selection -->
-      <div class="dock-group" title="Brush Size">
-        <div class="brush-selector" id="brush-selector">
-          <button class="btn-brush active" data-size="1" title="1x1 Brush (1 token / stroke)">1px</button>
-          <button class="btn-brush" data-size="3" title="3x3 Brush (9 tokens / stroke)">3px</button>
-          <button class="btn-brush" data-size="5" title="5x5 Brush (25 pixels) — Exceeds 20 max quota">5px <span class="brush-warn">⚠️</span></button>
-          <button class="btn-brush" data-size="9" title="9x9 Brush (81 pixels) — Exceeds 20 max quota">9px <span class="brush-warn">⚠️</span></button>
-        </div>
-      </div>
-
-      <span class="dock-divider"></span>
-
-      <!-- Active Color Swatch & Palette Trigger -->
-      <div class="dock-group color-dock-group">
-        <button id="btn-toggle-palette" class="btn-active-color-swatch" title="Toggle Color Palette">
-          <span id="active-color-indicator" class="active-color-circle"></span>
-          <span id="color-hex-label" class="color-hex-text">#ff0000</span>
-          <span class="palette-arrow">▾</span>
-        </button>
-        <input type="color" id="custom-color" value="#ff0000" class="hidden-color-input" title="Custom color picker" />
-      </div>
-
-      <span class="dock-divider"></span>
-
-      <!-- View & Export Actions -->
-      <div class="dock-group">
-        <button id="btn-toggle-grid" class="btn-dock active" title="Toggle Alignment Grid (G)">
-          <span class="btn-icon">▦</span>
-          <span class="btn-text">Grid: ON</span>
-        </button>
-        <button id="btn-export-view" class="btn-dock" title="Export current view as PNG image">
-          <span class="btn-icon">📷</span>
-          <span class="btn-text">Export</span>
-        </button>
-      </div>
+    <!-- Tool rail (left) -->
+    <nav class="panel tool-rail" id="toolbar" role="toolbar" aria-label="Tools" aria-orientation="vertical">
+      <button id="tool-draw" class="tool-btn active" type="button" aria-label="Draw" data-tip="Draw  B" data-tip-pos="right">
+        <i data-lucide="pencil"></i>
+      </button>
+      <button id="tool-pipette" class="tool-btn" type="button" aria-label="Pick a color" data-tip="Pick color  I · Alt+click" data-tip-pos="right">
+        <i data-lucide="pipette"></i>
+      </button>
+      <button id="tool-inspect" class="tool-btn" type="button" aria-label="Inspect a pixel" data-tip="Inspect  V · right click" data-tip-pos="right">
+        <i data-lucide="scan-search"></i>
+      </button>
+      <button id="tool-pan" class="tool-btn" type="button" aria-label="Pan" data-tip="Pan  H · hold Space" data-tip-pos="right">
+        <i data-lucide="hand"></i>
+      </button>
+      <span class="rail-sep"></span>
+      <button id="btn-quick-eraser" class="tool-btn" type="button" aria-label="Eraser (white)" data-tip="Eraser (white)  E" data-tip-pos="right">
+        <i data-lucide="eraser"></i>
+      </button>
+      <button id="btn-toggle-grid" class="tool-btn active" type="button" aria-label="Grid" aria-pressed="true" data-tip="Grid  G" data-tip-pos="right">
+        <i data-lucide="grid-3x3"></i>
+      </button>
+      <button id="btn-export-view" class="tool-btn" type="button" aria-label="Export the view as PNG" data-tip="Export view (PNG)" data-tip-pos="right">
+        <i data-lucide="image-down"></i>
+      </button>
     </nav>
 
-    <!-- Floating Color Palette Card (Collapsible Flyout) -->
-    <aside class="palette-popover hidden" id="palette-popover">
-      <div class="palette-popover-header">
-        <span>Color Palette</span>
-        <button id="btn-close-palette" class="btn-close-mini" title="Close palette">✕</button>
+    <!-- Colour and brush bar (bottom centre) -->
+    <section class="panel color-bar" id="color-bar" aria-label="Color and brush">
+      <div class="color-current">
+        <label class="active-swatch" for="custom-color" data-tip="Custom color" data-tip-pos="top">
+          <span id="active-color-indicator" class="active-swatch-fill"></span>
+          <input type="color" id="custom-color" value="#ff0000" class="visually-hidden" />
+        </label>
+        <span id="color-hex-label" class="color-hex">#ff0000</span>
       </div>
-      <div class="palette-grid" id="palette-grid">
-        <!-- 16 standard swatches rendered by main.ts -->
-      </div>
-      <div class="recent-colors-section" id="recent-colors-section">
-        <label class="section-sublabel">Recent Colors</label>
-        <div class="recent-palette-grid" id="recent-palette-grid">
-          <!-- Populated dynamically with recent colors -->
-        </div>
-      </div>
-      <div class="brush-hint-row">
-        <span class="brush-hint" id="brush-hint">1 pixel / stroke (1 token)</span>
-      </div>
-    </aside>
 
-    <!-- Bottom-right Inspector Panel -->
-    <section class="hud-inspector is-empty" id="inspector">
-      <div class="inspector-header">
-        <div class="inspector-title-row">
-          <span class="inspector-indicator" id="inspect-swatch"></span>
-          <span class="inspector-title">Pixel Inspector</span>
-        </div>
-        <button id="btn-clear-inspect" class="btn-clear-inspect hidden" title="Close inspection (Esc)">✕</button>
+      <span class="bar-sep"></span>
+
+      <div class="palette-grid" id="palette-grid" role="listbox" aria-label="Palette"></div>
+
+      <div class="recent-colors" id="recent-colors-section">
+        <span class="bar-sep"></span>
+        <div class="recent-palette-grid" id="recent-palette-grid" aria-label="Recent colors"></div>
       </div>
-      <div class="inspector-body">
-        <div class="info-row">
-          <span class="info-label">Coordinates</span>
-          <span class="info-value" id="inspect-coords">—</span>
+
+      <span class="bar-sep"></span>
+
+      <div class="brush-block">
+        <div class="brush-selector" id="brush-selector" role="radiogroup" aria-label="Brush size">
+          <button class="btn-brush active" type="button" data-size="1" data-tip="1 × 1  ·  1" data-tip-pos="top"><span class="brush-dot"></span></button>
+          <button class="btn-brush" type="button" data-size="3" data-tip="3 × 3  ·  2" data-tip-pos="top"><span class="brush-dot"></span></button>
+          <button class="btn-brush over-quota" type="button" data-size="5" data-tip="5 × 5: above the budget  ·  3" data-tip-pos="top"><span class="brush-dot"></span></button>
+          <button class="btn-brush over-quota" type="button" data-size="9" data-tip="9 × 9: above the budget  ·  4" data-tip-pos="top"><span class="brush-dot"></span></button>
         </div>
-        <div class="info-row">
-          <span class="info-label">Author</span>
-          <span class="info-value author-tag" id="inspect-author">Empty</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Last Modified</span>
-          <span class="info-value" id="inspect-time">—</span>
-        </div>
-        <div class="info-row">
-          <span class="info-label">Hex Color</span>
-          <span class="info-value hex-pill" id="inspect-color">—</span>
-        </div>
+        <span class="brush-hint" id="brush-hint">1 pixel per click</span>
       </div>
     </section>
 
-    <!-- Bottom-left Minimap Radar -->
-    <aside class="hud-minimap" id="minimap-container">
-      <div class="minimap-header">
-        <span class="minimap-title">World Radar</span>
-        <button id="btn-toggle-minimap" class="btn-minimap-toggle" title="Toggle minimap view">▾</button>
+    <!-- Coordinates (bottom left) -->
+    <button id="coord-display" class="panel coord-pill" type="button" data-tip="Jump to coordinates  J" data-tip-pos="top">
+      <i data-lucide="map-pin"></i>
+      <span id="coord-label">—, —</span>
+    </button>
+
+    <!-- Navigation (bottom right): minimap and zoom -->
+    <aside class="nav-stack" id="nav-stack">
+      <div class="panel minimap" id="minimap-container">
+        <div class="minimap-header">
+          <span>Overview</span>
+          <button id="btn-toggle-minimap" class="icon-btn icon-btn-sm" type="button" aria-label="Collapse the overview" aria-expanded="true">
+            <i data-lucide="chevron-down"></i>
+          </button>
+        </div>
+        <div class="minimap-body" id="minimap-body">
+          <canvas id="minimap-canvas"></canvas>
+        </div>
       </div>
-      <div class="minimap-body" id="minimap-body">
-        <canvas id="minimap-canvas"></canvas>
+      <div class="panel zoom-group">
+        <button id="btn-zoom-out" class="icon-btn" type="button" aria-label="Zoom out" data-tip="Zoom out  −" data-tip-pos="top"><i data-lucide="minus"></i></button>
+        <span id="zoom-display" class="zoom-text">100%</span>
+        <button id="btn-zoom-in" class="icon-btn" type="button" aria-label="Zoom in" data-tip="Zoom in  +" data-tip-pos="top"><i data-lucide="plus"></i></button>
+        <span class="bar-sep"></span>
+        <button id="btn-reset-view" class="icon-btn" type="button" aria-label="Back to the centre" data-tip="Centre  0" data-tip-pos="top-end"><i data-lucide="locate-fixed"></i></button>
       </div>
     </aside>
 
-    <!-- Jump to Coordinates Modal -->
+    <!-- Right column (top right): demo controls in demo mode, the inspector while a pixel is selected -->
+    <div class="side-stack" id="side-stack">
+    <section class="panel inspector is-empty" id="inspector" aria-label="Pixel inspector">
+      <div class="inspector-header">
+        <span class="inspector-swatch" id="inspect-swatch"></span>
+        <span class="inspector-title">Pixel <span id="inspect-coords">—</span></span>
+        <button id="btn-clear-inspect" class="icon-btn icon-btn-sm hidden" type="button" aria-label="Close (Esc)">
+          <i data-lucide="x"></i>
+        </button>
+      </div>
+      <dl class="inspector-body">
+        <dt><i data-lucide="user"></i>Author</dt>
+        <dd id="inspect-author">—</dd>
+        <dt><i data-lucide="clock"></i>Modified</dt>
+        <dd id="inspect-time">—</dd>
+        <dt><i data-lucide="palette"></i>Color</dt>
+        <dd id="inspect-color" class="mono">—</dd>
+      </dl>
+      <button id="btn-inspect-use-color" class="btn btn-secondary btn-block" type="button">
+        <i data-lucide="pipette"></i><span>Use this color</span>
+      </button>
+    </section>
+    </div>
+
+    <!-- Jump to coordinates -->
     <div id="modal-goto" class="modal-backdrop hidden">
-      <div class="modal-card">
+      <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-goto-title">
         <div class="modal-header">
-          <h3>📍 Jump to Coordinates</h3>
-          <button id="btn-close-goto" class="btn-icon-close" title="Close">✕</button>
+          <h3 id="modal-goto-title"><i data-lucide="map-pin"></i>Jump to coordinates</h3>
+          <button id="btn-close-goto" class="icon-btn icon-btn-sm" type="button" aria-label="Close"><i data-lucide="x"></i></button>
         </div>
         <div class="modal-body">
-          <div class="modal-presets">
-            <span class="preset-label">Quick Presets:</span>
-            <button type="button" class="preset-chip" data-x="5000" data-y="5000">Center (5000, 5000)</button>
-            <button type="button" class="preset-chip" data-x="0" data-y="0">Origin (0, 0)</button>
-            <button type="button" class="preset-chip" data-x="9999" data-y="9999">Max (9999, 9999)</button>
-          </div>
-          <div class="form-row">
-            <label for="goto-x">X Coordinate (0 – 9999):</label>
+          <div class="form-grid">
+            <label for="goto-x">X <small>0 – 9999</small></label>
             <input type="number" id="goto-x" min="0" max="9999" placeholder="5000" />
-          </div>
-          <div class="form-row">
-            <label for="goto-y">Y Coordinate (0 – 9999):</label>
+            <label for="goto-y">Y <small>0 – 9999</small></label>
             <input type="number" id="goto-y" min="0" max="9999" placeholder="5000" />
-          </div>
-          <div class="form-row">
-            <label for="goto-zoom">Zoom Level (%):</label>
+            <label for="goto-zoom">Zoom <small>%</small></label>
             <input type="number" id="goto-zoom" min="5" max="5000" placeholder="100" />
+          </div>
+          <div class="modal-presets">
+            <button type="button" class="chip preset-chip" data-x="5000" data-y="5000">Centre</button>
+            <button type="button" class="chip preset-chip" data-x="0" data-y="0">Top left</button>
+            <button type="button" class="chip preset-chip" data-x="9999" data-y="9999">Bottom right</button>
           </div>
         </div>
         <div class="modal-actions">
-          <button id="btn-confirm-goto" class="btn-action btn-primary">Navigate</button>
-          <button id="btn-cancel-goto" class="btn-action btn-secondary">Cancel</button>
+          <button id="btn-cancel-goto" class="btn btn-secondary" type="button">Cancel</button>
+          <button id="btn-confirm-goto" class="btn btn-primary" type="button">Go</button>
         </div>
       </div>
     </div>
 
-    <!-- Keyboard Shortcuts Modal -->
+    <!-- Keyboard shortcuts -->
     <div id="modal-shortcuts" class="modal-backdrop hidden">
-      <div class="modal-card shortcuts-card">
+      <div class="modal-card modal-wide" role="dialog" aria-modal="true" aria-labelledby="modal-shortcuts-title">
         <div class="modal-header">
-          <h3>⌨️ Keyboard Shortcuts</h3>
-          <button id="btn-close-shortcuts" class="btn-icon-close" title="Close">✕</button>
+          <h3 id="modal-shortcuts-title"><i data-lucide="keyboard"></i>Keyboard shortcuts</h3>
+          <button id="btn-close-shortcuts" class="icon-btn icon-btn-sm" type="button" aria-label="Close"><i data-lucide="x"></i></button>
         </div>
         <div class="modal-body shortcuts-grid">
           <div class="shortcut-group">
             <h4>Tools</h4>
-            <div class="shortcut-row"><kbd>B</kbd> <span>Draw Tool</span></div>
-            <div class="shortcut-row"><kbd>V</kbd> or <kbd>Right Click</kbd> <span>Inspect Pixel</span></div>
-            <div class="shortcut-row"><kbd>I</kbd> or <kbd>Alt + Click</kbd> <span>Eyedropper / Pipette</span></div>
-            <div class="shortcut-row"><kbd>H</kbd> or <kbd>Hold Space</kbd> <span>Pan View</span></div>
-            <div class="shortcut-row"><kbd>E</kbd> <span>Quick Eraser (White #ffffff)</span></div>
-            <div class="shortcut-row"><kbd>G</kbd> <span>Toggle Pixel Grid</span></div>
+            <div class="shortcut-row"><span>Draw</span><kbd>B</kbd></div>
+            <div class="shortcut-row"><span>Pick color</span><span><kbd>I</kbd> <kbd>Alt</kbd>+click</span></div>
+            <div class="shortcut-row"><span>Inspect</span><span><kbd>V</kbd> right click</span></div>
+            <div class="shortcut-row"><span>Pan</span><span><kbd>H</kbd> <kbd>Space</kbd></span></div>
+            <div class="shortcut-row"><span>Eraser (white)</span><kbd>E</kbd></div>
+            <div class="shortcut-row"><span>Grid</span><kbd>G</kbd></div>
           </div>
           <div class="shortcut-group">
-            <h4>Brushes & Quotas</h4>
-            <div class="shortcut-row"><kbd>1</kbd> <span>1px Brush (1 token)</span></div>
-            <div class="shortcut-row"><kbd>2</kbd> <span>3px Brush (9 tokens)</span></div>
-            <div class="shortcut-row"><kbd>3</kbd> <span>5px Brush (25 px)</span></div>
-            <div class="shortcut-row"><kbd>4</kbd> <span>9px Brush (81 px)</span></div>
+            <h4>Brush</h4>
+            <div class="shortcut-row"><span>1 × 1 (1 pixel)</span><kbd>1</kbd></div>
+            <div class="shortcut-row"><span>3 × 3 (9 pixels)</span><kbd>2</kbd></div>
+            <div class="shortcut-row"><span>5 × 5 (25 pixels)</span><kbd>3</kbd></div>
+            <div class="shortcut-row"><span>9 × 9 (81 pixels)</span><kbd>4</kbd></div>
+            <p class="shortcut-note">A stroke larger than your budget is refused, never cut.</p>
           </div>
           <div class="shortcut-group">
-            <h4>Navigation & View</h4>
-            <div class="shortcut-row"><kbd>Drag</kbd> <span>Pan (any tool)</span></div>
-            <div class="shortcut-row"><kbd>Wheel</kbd> / <kbd>Pinch</kbd> <span>Zoom</span></div>
-            <div class="shortcut-row"><kbd>+</kbd> / <kbd>=</kbd> <span>Zoom In</span></div>
-            <div class="shortcut-row"><kbd>-</kbd> / <kbd>_</kbd> <span>Zoom Out</span></div>
-            <div class="shortcut-row"><kbd>0</kbd> or <kbd>C</kbd> <span>Center View</span></div>
-            <div class="shortcut-row"><kbd>Esc</kbd> <span>Deselect Pixel</span></div>
+            <h4>View</h4>
+            <div class="shortcut-row"><span>Pan</span><span>drag</span></div>
+            <div class="shortcut-row"><span>Zoom</span><span>wheel, pinch</span></div>
+            <div class="shortcut-row"><span>Zoom in / out</span><span><kbd>+</kbd> <kbd>−</kbd></span></div>
+            <div class="shortcut-row"><span>Centre</span><span><kbd>0</kbd> <kbd>C</kbd></span></div>
+            <div class="shortcut-row"><span>Jump to</span><kbd>J</kbd></div>
+            <div class="shortcut-row"><span>Close, deselect</span><kbd>Esc</kbd></div>
           </div>
-        </div>
-        <div class="modal-actions">
-          <button id="btn-ok-shortcuts" class="btn-action btn-primary">Got it</button>
         </div>
       </div>
     </div>
 
-    <!-- Notification Toast Container -->
+    <!-- Notifications -->
     <div id="toast-container" class="toast-container" aria-live="polite"></div>
 
     <script type="module" src="./src/main.ts"></script>

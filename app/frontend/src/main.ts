@@ -12,6 +12,7 @@
  */
 
 import { dom } from './ui/dom.js';
+import { mountIcons } from './ui/icons.js';
 import { showToast } from './ui/toast.js';
 import * as hud from './ui/hud.js';
 import { PalettePanel } from './ui/palette-panel.js';
@@ -23,6 +24,8 @@ import { CanvasRenderer } from './render/canvas-renderer.js';
 import { Minimap } from './render/minimap.js';
 import { RealtimeManager } from './realtime/realtime-manager.js';
 import { createRealtimeProvider } from './realtime/create-provider.js';
+import { DemoRealtimeProvider } from './realtime/demo-provider.js';
+import { mountDemo } from './app/demo.js';
 import { ViewController, ZOOM_STEP } from './app/view.js';
 import { Session } from './app/session.js';
 import { SystemStateWatcher } from './app/system-state.js';
@@ -37,7 +40,8 @@ import { CANVAS_SIZE } from './domain/viewport.js';
 // ---------------------------------------------------------------------------------------------
 
 const renderer = new CanvasRenderer(dom.canvas);
-const realtime = new RealtimeManager(createRealtimeProvider(), renderer, () => view.requestRender(), hud.renderListenedTiles);
+const provider = createRealtimeProvider();
+const realtime = new RealtimeManager(provider, renderer, () => view.requestRender(), hud.renderListenedTiles);
 const view = new ViewController(dom.canvas, renderer, realtime, refreshHud);
 let listenerRefused = false;
 let pixelCount = loadPixelCount();
@@ -81,14 +85,14 @@ const systemState = new SystemStateWatcher(realtime, {
   onPausedChange: (paused, announce) => {
     hud.renderPaused(paused);
     if (!announce) return;
-    if (paused) showToast('⏸️ Canvas is paused: edits are temporarily suspended.', 'error');
-    else showToast('▶️ Drawing is allowed again.', 'success');
+    if (paused) showToast('Canvas paused by an administrator: drawing is suspended.', 'warning');
+    else showToast('Drawing is allowed again.', 'success');
   },
   onCleared: () => {
     renderer.clearAll();
     clearSelection();
     view.requestRender();
-    showToast('🧹 Canvas has been cleared by an administrator.', 'info');
+    showToast('The canvas was cleared by an administrator.', 'info');
   },
 });
 
@@ -117,7 +121,6 @@ const gotoModal = mountGotoModal(
   () => ({ ...view.center(), zoom: view.viewport.zoom }),
   ({ x, y, zoom }) => {
     view.centerOn(x, y, zoom);
-    showToast(`📍 View centered on (${Math.round(x)}, ${Math.round(y)})`, 'info');
   }
 );
 const shortcutsModal = mountShortcutsModal();
@@ -132,7 +135,7 @@ const input = new CanvasInput(view, toolbar, {
       const picked = renderer.getPixelColor(world.x, world.y);
       palette.use(picked);
       toolbar.setTool('draw');
-      showToast(`💉 Color picked: ${picked}`, 'info');
+      showToast(`Color picked: ${picked}`, 'info');
     } else if (toolbar.tool === 'draw') {
       void drawing.stroke(world.x, world.y, toolbar.brush, palette.color);
     }
@@ -149,7 +152,6 @@ const input = new CanvasInput(view, toolbar, {
   escape: () => {
     if (gotoModal.isOpen()) gotoModal.close();
     else if (shortcutsModal.isOpen()) shortcutsModal.close();
-    else if (palette.isOpen()) palette.close();
     else clearSelection();
   },
 });
@@ -204,10 +206,8 @@ function selectEraser(): void {
 function toggleGrid(): void {
   const enabled = !renderer.isGridLinesEnabled();
   renderer.setShowGridLines(enabled);
-  // Only the label: replacing the button's text would drop its icon.
-  const label = dom.btnToggleGrid?.querySelector('.btn-text');
-  if (label) label.textContent = `Grid: ${enabled ? 'ON' : 'OFF'}`;
   dom.btnToggleGrid?.classList.toggle('active', enabled);
+  dom.btnToggleGrid?.setAttribute('aria-pressed', String(enabled));
   view.requestRender();
 }
 
@@ -217,7 +217,7 @@ function exportView(): void {
     link.download = `pixel-canvas-export-${Date.now()}.png`;
     link.href = dom.canvas.toDataURL('image/png');
     link.click();
-    showToast('📷 Viewport exported successfully as PNG!', 'success');
+    showToast('View exported as PNG.', 'success');
   } catch {
     showToast('Failed to export image.', 'error');
   }
@@ -234,11 +234,17 @@ dom.btnToggleGrid?.addEventListener('click', toggleGrid);
 dom.btnQuickEraser?.addEventListener('click', selectEraser);
 dom.btnExportView?.addEventListener('click', exportView);
 dom.btnClearInspect.addEventListener('click', clearSelection);
+dom.btnInspectUseColor?.addEventListener('click', () => {
+  const color = dom.btnInspectUseColor?.dataset.color;
+  if (!color) return;
+  palette.use(color);
+  toolbar.setTool('draw');
+});
 
 dom.btnDiscordLogin.addEventListener('click', () => session.login());
 dom.btnLogout.addEventListener('click', () => {
   session.logout();
-  showToast('Logged out', 'info');
+  showToast('Signed out.', 'info');
 });
 dom.canvasOverlayLogin?.addEventListener('click', () => {
   if (session.isDiscordLoggedIn()) session.logout();
@@ -247,23 +253,23 @@ dom.canvasOverlayLogin?.addEventListener('click', () => {
 
 if (dom.minimapCanvas) {
   try {
-    view.attachMinimap(new Minimap(dom.minimapCanvas, { size: 140, onNavigate: (x, y) => view.centerOn(x, y) }));
+    view.attachMinimap(new Minimap(dom.minimapCanvas, { size: 168, onNavigate: (x, y) => view.centerOn(x, y) }));
   } catch (err) {
     console.warn('Minimap initialization skipped:', err);
   }
 }
 dom.btnToggleMinimap?.addEventListener('click', () => {
-  const collapsed = dom.minimapBody?.classList.toggle('collapsed') ?? false;
-  if (dom.btnToggleMinimap) dom.btnToggleMinimap.textContent = collapsed ? '▸' : '▾';
+  const collapsed = dom.minimapContainer?.classList.toggle('collapsed') ?? false;
+  dom.btnToggleMinimap?.setAttribute('aria-expanded', String(!collapsed));
 });
 
 window.addEventListener('online', () => {
   hud.renderNetwork(true);
-  showToast('✅ Network connection restored.', 'success');
+  showToast('Back online.', 'success');
 });
 window.addEventListener('offline', () => {
   hud.renderNetwork(false);
-  showToast('⚠️ Network connection lost. Offline mode active.', 'error');
+  showToast('Network lost: drawing is unavailable until you are back online.', 'error');
 });
 window.addEventListener('resize', () => view.resize());
 window.addEventListener('hashchange', () => view.loadFromUrlHash());
@@ -272,6 +278,7 @@ window.addEventListener('hashchange', () => view.loadFromUrlHash());
 // Start
 // ---------------------------------------------------------------------------------------------
 
+mountIcons();
 palette.mount();
 toolbar.mount();
 input.mount();
@@ -284,6 +291,7 @@ hud.renderBrushHint(toolbar.pixelsPerStroke, session.limit());
 hud.renderNetwork(navigator.onLine);
 hud.renderPixelCount(pixelCount);
 refreshHud();
+if (provider instanceof DemoRealtimeProvider) mountDemo(provider, dom.sideStack);
 
 // UI clock only (no network): refills the token gauge and removes the pixels never confirmed.
 // The canvas itself is only updated by Firestore snapshots, never by polling.

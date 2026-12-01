@@ -17,12 +17,12 @@ export const dom = {
   canvas: required<HTMLCanvasElement>('viewport-canvas'),
 
   // Top HUD
-  coordDisplay: required('coord-display'),
+  coordDisplay: required<HTMLButtonElement>('coord-display'),
+  coordLabel: required('coord-label'),
   zoomDisplay: required('zoom-display'),
   btnZoomIn: optional<HTMLButtonElement>('btn-zoom-in'),
   btnZoomOut: optional<HTMLButtonElement>('btn-zoom-out'),
   btnResetView: required<HTMLButtonElement>('btn-reset-view'),
-  btnGoto: optional<HTMLButtonElement>('btn-goto'),
   streamStatus: required('stream-status'),
   tokensDisplay: required('tokens-display'),
   tokensContainer: document.querySelector<HTMLElement>('.tokens-container'),
@@ -46,7 +46,7 @@ export const dom = {
   canvasHint: optional('canvas-hint'),
   toastContainer: required('toast-container'),
 
-  // Dock: tools, brushes, colour
+  // Tool rail, brushes, colour bar
   toolDraw: required<HTMLButtonElement>('tool-draw'),
   toolPan: required<HTMLButtonElement>('tool-pan'),
   toolPipette: optional<HTMLButtonElement>('tool-pipette'),
@@ -56,18 +56,16 @@ export const dom = {
   btnExportView: optional<HTMLButtonElement>('btn-export-view'),
   brushButtons: Array.from(document.querySelectorAll<HTMLElement>('.btn-brush')),
   brushHint: required('brush-hint'),
-  btnTogglePalette: optional<HTMLButtonElement>('btn-toggle-palette'),
   activeColorIndicator: optional('active-color-indicator'),
   colorHexLabel: required('color-hex-label'),
   customColorInput: required<HTMLInputElement>('custom-color'),
 
-  // Palette popover
-  palettePopover: optional('palette-popover'),
-  btnClosePalette: optional<HTMLButtonElement>('btn-close-palette'),
+  // Palette
   paletteGrid: required('palette-grid'),
   recentPaletteGrid: optional('recent-palette-grid'),
 
-  // Inspector
+  // Right column, inspector
+  sideStack: optional('side-stack'),
   inspectorPanel: optional('inspector'),
   inspectSwatch: optional('inspect-swatch'),
   inspectCoords: required('inspect-coords'),
@@ -75,9 +73,11 @@ export const dom = {
   inspectTime: required('inspect-time'),
   inspectColor: required('inspect-color'),
   btnClearInspect: required<HTMLButtonElement>('btn-clear-inspect'),
+  btnInspectUseColor: optional<HTMLButtonElement>('btn-inspect-use-color'),
 
   // Minimap
   minimapCanvas: optional<HTMLCanvasElement>('minimap-canvas'),
+  minimapContainer: optional('minimap-container'),
   minimapBody: optional('minimap-body'),
   btnToggleMinimap: optional<HTMLButtonElement>('btn-toggle-minimap'),
 
@@ -94,7 +94,6 @@ export const dom = {
   // Shortcuts modal
   modalShortcuts: optional('modal-shortcuts'),
   btnCloseShortcuts: optional<HTMLButtonElement>('btn-close-shortcuts'),
-  btnOkShortcuts: optional<HTMLButtonElement>('btn-ok-shortcuts'),
 };
 
 /** Shows or hides an element (the `.hidden` utility of styles/utilities.css). */

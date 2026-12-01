@@ -1,7 +1,7 @@
 /**
- * Colour choice: the 16-colour palette popover, the recent colours (kept in localStorage), the custom
- * colour input and the active colour swatch of the dock. Each swatch gets its colour through the
- * `--swatch-color` custom property (styles/palette.css, styles/dock.css).
+ * Colour choice, always on screen in the colour bar: the 16-colour palette, the recent colours (kept
+ * in localStorage), and the active colour swatch that opens the custom colour input. Each swatch gets
+ * its colour through the `--swatch-color` custom property (styles/color-bar.css).
  */
 
 import { dom, setVisible } from './dom.js';
@@ -26,12 +26,15 @@ function saveRecentColors(colors: string[]): void {
   }
 }
 
-function createSwatch(className: string, hex: string, title?: string): HTMLElement {
-  const swatch = document.createElement('div');
-  swatch.className = className;
+function createSwatch(className: string, hex: string, label: string): HTMLButtonElement {
+  const swatch = document.createElement('button');
+  swatch.type = 'button';
+  swatch.className = `swatch ${className}`;
   swatch.dataset.color = normalizeColor(hex);
   swatch.style.setProperty('--swatch-color', hex);
-  if (title) swatch.title = title;
+  swatch.setAttribute('aria-label', label);
+  swatch.dataset.tip = hex;
+  swatch.dataset.tipPos = 'top';
   return swatch;
 }
 
@@ -49,36 +52,24 @@ export class PalettePanel {
   public mount(): void {
     dom.paletteGrid.replaceChildren(
       ...PALETTE_COLORS.map((hex) => {
-        const swatch = createSwatch('palette-color', hex);
-        swatch.addEventListener('click', () => this.use(hex));
+        const swatch = createSwatch('palette-color', hex, `Color ${hex}`);
+        swatch.addEventListener('click', () => {
+          this.use(hex);
+          this.onPicked();
+        });
         return swatch;
       })
     );
 
-    dom.customColorInput.addEventListener('change', () => this.use(dom.customColorInput.value));
-
-    dom.btnTogglePalette?.addEventListener('click', (event) => {
-      event.stopPropagation();
-      dom.palettePopover?.classList.toggle('hidden');
-    });
-    dom.btnClosePalette?.addEventListener('click', () => this.close());
-    document.addEventListener('click', (event) => {
-      const target = event.target as Node;
-      if (this.isOpen() && !dom.palettePopover?.contains(target) && !dom.btnTogglePalette?.contains(target)) {
-        this.close();
-      }
+    // `input` follows the picker live, `change` keeps the final choice among the recent colours.
+    dom.customColorInput.addEventListener('input', () => this.select(dom.customColorInput.value));
+    dom.customColorInput.addEventListener('change', () => {
+      this.use(dom.customColorInput.value);
+      this.onPicked();
     });
 
     this.select(this.current);
     this.renderRecent();
-  }
-
-  public isOpen(): boolean {
-    return !!dom.palettePopover && !dom.palettePopover.classList.contains('hidden');
-  }
-
-  public close(): void {
-    setVisible(dom.palettePopover, false);
   }
 
   /** Makes `hex` the current colour and remembers it among the recent ones. */
@@ -106,9 +97,10 @@ export class PalettePanel {
   private renderRecent(): void {
     const grid = dom.recentPaletteGrid;
     if (!grid) return;
+    setVisible(dom.recentPaletteGrid?.parentElement ?? null, this.recent.length > 0);
     grid.replaceChildren(
       ...this.recent.map((hex) => {
-        const swatch = createSwatch('recent-color-swatch', hex, `Recent color: ${hex}`);
+        const swatch = createSwatch('recent-color-swatch', hex, `Recent color ${hex}`);
         swatch.addEventListener('click', () => {
           this.select(hex);
           this.onPicked();
@@ -123,6 +115,7 @@ export class PalettePanel {
     const selected = normalizeColor(this.current);
     document.querySelectorAll<HTMLElement>('.palette-color, .recent-color-swatch').forEach((swatch) => {
       swatch.classList.toggle('selected', swatch.dataset.color === selected);
+      swatch.setAttribute('aria-selected', String(swatch.dataset.color === selected));
     });
   }
 }

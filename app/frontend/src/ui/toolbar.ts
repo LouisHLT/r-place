@@ -1,5 +1,5 @@
 /**
- * The dock: active tool and brush size. Keeps the buttons' `active` class in sync and tells the
+ * The tool rail and the brush selector: active tool and brush size. Keeps the buttons' `active` class in sync and tells the
  * caller when the tool or the brush changes.
  */
 
@@ -45,10 +45,16 @@ export class Toolbar {
   // The active button already shows the tool: no toast on a switch.
   public setTool(tool: Tool): void {
     this.currentTool = tool;
-    dom.toolDraw.classList.toggle('active', tool === 'draw');
-    dom.toolPan.classList.toggle('active', tool === 'pan');
-    dom.toolPipette?.classList.toggle('active', tool === 'pipette');
-    dom.toolInspect?.classList.toggle('active', tool === 'inspect');
+    const buttons: Array<[HTMLElement | null, Tool]> = [
+      [dom.toolDraw, 'draw'],
+      [dom.toolPan, 'pan'],
+      [dom.toolPipette, 'pipette'],
+      [dom.toolInspect, 'inspect'],
+    ];
+    for (const [button, value] of buttons) {
+      button?.classList.toggle('active', tool === value);
+      button?.setAttribute('aria-pressed', String(tool === value));
+    }
     this.onToolChange(tool);
   }
 
@@ -56,6 +62,7 @@ export class Toolbar {
     this.currentBrush = size;
     for (const button of dom.brushButtons) {
       button.classList.toggle('active', button.dataset.size === String(size));
+      button.setAttribute('aria-checked', String(button.dataset.size === String(size)));
     }
     this.onBrushChange(this.pixelsPerStroke);
   }

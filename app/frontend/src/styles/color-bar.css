@@ -1,0 +1,132 @@
+/* ==========================================================================
+   Colour bar (bottom centre): the active colour (opens the custom picker),
+   the 16-colour palette always on screen, the recent colours, the brush.
+   Swatches get their colour through --swatch-color (ui/palette-panel.ts).
+   ========================================================================== */
+
+.color-bar {
+  position: fixed;
+  z-index: 15;
+  left: 50%;
+  bottom: calc(var(--gap) + env(safe-area-inset-bottom));
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+}
+
+.bar-sep {
+  align-self: stretch;
+  width: 1px;
+  background: var(--border);
+}
+
+/* Active colour */
+.color-current {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.active-swatch {
+  position: relative;
+  display: block;
+  width: 40px;
+  height: 40px;
+  padding: 3px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.active-swatch:hover { border-color: var(--text-3); }
+.active-swatch-fill {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border-radius: 5px;
+  background: var(--swatch-color, #ff0000);
+  box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.12);
+}
+.color-hex {
+  width: 58px;
+  font-family: var(--font-mono);
+  font-size: 12px;
+  color: var(--text-2);
+  text-transform: lowercase;
+}
+
+/* Swatches */
+.palette-grid,
+.recent-palette-grid {
+  display: grid;
+  grid-template-rows: repeat(2, 22px);
+  grid-auto-flow: column;
+  grid-auto-columns: 22px;
+  gap: 4px;
+}
+
+.recent-colors {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  align-self: stretch;
+}
+
+.swatch {
+  position: relative;
+  width: 22px;
+  height: 22px;
+  border-radius: 5px;
+  background: var(--swatch-color);
+  box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.14);
+  transition: transform 0.08s;
+}
+.swatch:hover { transform: scale(1.12); z-index: 1; }
+.swatch.selected {
+  box-shadow: inset 0 0 0 1px rgba(24, 24, 27, 0.14), 0 0 0 2px var(--surface), 0 0 0 4px var(--accent);
+  z-index: 1;
+}
+
+/* Brush */
+.brush-block {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+}
+.brush-selector {
+  display: flex;
+  padding: 2px;
+  background: var(--surface-muted);
+  border-radius: var(--radius-sm);
+}
+.btn-brush {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 30px;
+  height: 28px;
+  border-radius: 4px;
+  color: var(--text-2);
+}
+.btn-brush:hover { color: var(--text); }
+.btn-brush.active { background: var(--surface); color: var(--text); box-shadow: 0 1px 2px rgba(24, 24, 27, 0.14); }
+.brush-dot {
+  display: block;
+  border-radius: 2px;
+  background: currentColor;
+}
+.btn-brush[data-size="1"] .brush-dot { width: 4px; height: 4px; }
+.btn-brush[data-size="3"] .brush-dot { width: 8px; height: 8px; }
+.btn-brush[data-size="5"] .brush-dot { width: 12px; height: 12px; }
+.btn-brush[data-size="9"] .brush-dot { width: 16px; height: 16px; }
+/* Above the budget: a stroke this size is refused, so it looks unavailable. */
+.btn-brush.over-quota .brush-dot { background: transparent; border: 1.5px dashed currentColor; }
+
+.brush-hint {
+  font-size: 11px;
+  color: var(--text-3);
+  white-space: nowrap;
+}
+.brush-hint.warning { color: var(--danger); }

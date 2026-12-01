@@ -1,5 +1,5 @@
 /**
- * The two modals: jump to coordinates (J) and keyboard shortcuts (?). Each closes on its ✕ / Cancel
+ * The two modals: jump to coordinates (J) and keyboard shortcuts (?). Each closes on its close / Cancel
  * button, on a click on the backdrop, and on Escape (handled by ui/input.ts).
  */
 
@@ -30,7 +30,6 @@ export function mountShortcutsModal(): Modal {
   };
   dom.btnShortcuts?.addEventListener('click', modal.open);
   dom.btnCloseShortcuts?.addEventListener('click', modal.close);
-  dom.btnOkShortcuts?.addEventListener('click', modal.close);
   closeOnBackdrop(dom.modalShortcuts, modal.close);
   return modal;
 }
@@ -56,6 +55,7 @@ export function mountGotoModal(current: () => GotoTarget, go: (target: GotoTarge
     if (inputZoom) inputZoom.value = String(Math.round(view.zoom * 100));
     setVisible(dom.modalGoto, true);
     inputX?.focus();
+    inputX?.select();
   };
   const close = (): void => setVisible(dom.modalGoto, false);
   const confirm = (): void => {
@@ -64,7 +64,6 @@ export function mountGotoModal(current: () => GotoTarget, go: (target: GotoTarge
     close();
   };
 
-  dom.btnGoto?.addEventListener('click', open);
   dom.coordDisplay.addEventListener('click', open);
   dom.btnCloseGoto?.addEventListener('click', close);
   dom.btnCancelGoto?.addEventListener('click', close);
