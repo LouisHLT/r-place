@@ -33,7 +33,7 @@ resource "google_monitoring_dashboard" "cluster" {
                       perSeriesAligner   = "ALIGN_MEAN"
                       alignmentPeriod    = "60s"
                       crossSeriesReducer = "REDUCE_COUNT"
-                      groupByFields      = ["metadata.system_labels.\"node_pool\""]
+                      groupByFields      = ["metadata.user_labels.\"cloud.google.com/gke-nodepool\""]
                     }
                   }
                 }
