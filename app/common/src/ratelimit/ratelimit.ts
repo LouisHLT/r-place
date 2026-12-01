@@ -1,4 +1,4 @@
-import { RateLimitDocument, RateLimitResult } from './types.js';
+import { RateLimitDocument, RateLimitResult } from '../model/types.js';
 
 /** Default rate limit: 20 pixels per minute */
 export const DEFAULT_PIXELS_PER_MINUTE = 20;

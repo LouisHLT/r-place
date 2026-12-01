@@ -1,4 +1,4 @@
-import { ChunkCoordinate } from './types.js';
+import { ChunkCoordinate } from '../model/types.js';
 
 /** Canvas dimensions (10,000 x 10,000 pixels) */
 export const GRID_WIDTH = 10000;

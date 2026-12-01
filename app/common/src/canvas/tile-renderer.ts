@@ -9,7 +9,7 @@
  */
 
 import { deflateSync } from 'node:zlib';
-import { Pixel } from './types.js';
+import { Pixel } from '../model/types.js';
 import { CHUNK_SIZE } from './coordinates.js';
 
 export interface TileRenderOptions {

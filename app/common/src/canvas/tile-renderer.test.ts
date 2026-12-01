@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { renderChunkToRgba, renderTileToPng } from './tile-renderer.js';
-import { Pixel } from './types.js';
+import { Pixel } from '../model/types.js';
 
 test('renderChunkToRgba creates exactly 64x64x4 bytes with default white background', () => {
   const pixels: Record<string, Pixel> = {
