@@ -98,9 +98,8 @@ Other credentials:
   for the whole of dev, frontend included. Destroy runs from `main` only, with a typed
   confirmation.
 - **Visibility.** The repository is **public** in a free organization, which is why the ruleset and
-  the environment reviewers are enforced. Subject §1.2 asks for a private repository. This is an
-  open decision, see [defense-checklist.md](defense-checklist.md). The GitHub account Kloox has read access
-  on the repository.
+  the environment reviewers are enforced. The trade-off is recorded in
+  [ADR-0022](adr/0022-public-repository.md).
 - **Least privilege in workflows.** Every workflow declares `permissions: contents: read`. Only
   the Terraform, auth and frontend-deploy workflows add `id-token: write`, which they need for OIDC.
 - **Supply chain.** Pinned versions:

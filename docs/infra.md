@@ -169,7 +169,8 @@ With node auto-provisioning off, the cluster autoscaler can only resize the two 
 **Idle scale-down.** `minRunners` is set to 0 in `helm-arc.tf`, so ARC keeps no runner pod when no job
 is queued. With no runner pod left, the cluster autoscaler removes the runner nodes down to
 `total_min_node_count = 0`; the `OPTIMIZE_UTILIZATION` profile makes it remove idle nodes sooner. The
-scale-up and the return to zero were measured in [runner-auto-scaling-demo.md](runner-auto-scaling-demo.md).
+`runner-load-test` workflow starts a burst of jobs to observe the scale-up and the return to zero,
+and `scripts/watch-runner-scaling.sh` records the runner nodes and pods as CSV meanwhile.
 
 **What the safeguards do not cover.**
 

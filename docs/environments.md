@@ -25,16 +25,12 @@ terraform-deploy*) before relying on it.
 | Created | 2026-10-22 | 2026-10-23 |
 | Billing | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) |
 | Access stack | applied by hand (see below) | applied by hand (see below) |
-| Foundation stack | `v0.4.3`, applied 2026-11-29 | `v0.3.3`, applied 2026-11-14: network, GKE, ARC, ESO; no `monitoring.tf`, no Grafana |
-| Serverless stack | `v0.4.3`, applied 2026-11-29 | `v0.3.3`, applied 2026-11-14: only API Gateway, `hello` and its secret |
-| Frontend (Firebase Hosting) | `v0.4.3`, deployed 2026-11-29 | not deployed: `frontend-deploy` did not exist in `v0.3.3` |
+| Foundation stack | `v1.1.0`, applied 2026-11-30 | `v1.0.0`, applied 2026-11-30 |
+| Serverless stack | `v1.1.0`, applied 2026-11-30 | `v1.0.0`, applied 2026-11-30 |
+| Frontend (Firebase Hosting) | `v1.1.0`, deployed 2026-11-30 | `v1.0.0`, deployed 2026-11-30 |
 
-**prd is behind and does not run the application yet.** `v0.4.1` and `v0.4.2` failed in dev, so
-they never reached prd, and the prd jobs of `v0.4.3` are waiting for the approval of the `prd`
-environment. In `v0.3.3` the serverless stack held only the gateway and `hello`: the Discord and
-web proxies, Pub/Sub, the worker, Firestore, the snapshot bucket, Firebase, the cluster monitoring
-and Grafana exist only in dev until a release goes through prd. That release is tracked in Issue
-#170, and it is the first thing to do before the defense: the grade is judged on prd.
+A release applies dev first, then waits for the approval of the `prd` environment before it applies
+prd. The prd jobs of `v1.1.0` are waiting for that approval.
 
 ## Working with environments
 
@@ -76,9 +72,9 @@ Defined in `infra/foundation`, applied by `terraform-deploy` (versions in the su
 | GKE Cluster (`google_container_cluster`) | `teampasx-dev-vpc-gke` | `teampasx-prd-vpc-gke` | Private GKE cluster in `europe-west1-b` for CI/CD runners |
 | System Node Pool (`google_container_node_pool`) | `system-pool` (1 × `e2-medium`) | `system-pool` (1 × `e2-medium`) | Dedicated pool for controllers and cluster services |
 | Runner Node Pool (`google_container_node_pool`) | `runner-pool` (0-2 × `e2-medium` Spot) | `runner-pool` (0-2 × `e2-medium` Spot) | Autoscaling Spot pool with `runner=true:NoSchedule` taint |
-| Monitoring Dashboard (`google_monitoring_dashboard`) | `teampasx-dev-vpc-gke-overview` | with the next prd release | Cloud Monitoring dashboard for cluster nodes, pods, and runners |
-| Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | with the next prd release | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
-| Grafana (`helm_release`) and the PodMonitoring of the runner controller | applied | with the next prd release | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
+| Monitoring Dashboard (`google_monitoring_dashboard`) | `teampasx-dev-vpc-gke-overview` | `teampasx-prd-vpc-gke-overview` | Cloud Monitoring dashboard for cluster nodes, pods, and runners |
+| Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | same as dev | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
+| Grafana (`helm_release`) and the PodMonitoring of the runner controller | applied | applied | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
 | Workload Identity and External Secrets Operator (`helm_release`) | applied | applied | Copies the runner credentials from Secret Manager into the cluster ([ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners on the `runner-pool` ([ADR-0014](adr/0014-actions-runner-controller.md)) |
 
@@ -91,8 +87,7 @@ reference is [serverless.md](serverless.md). Each project holds: API Gateway (`g
 Pub/Sub topics `pixel-draw-events` and `snapshot-ready` with their dead-letter topics, Firestore
 and its rules, the private snapshot bucket, the secrets of the functions, Firebase (project, web app,
 Authentication, Hosting site), Artifact Registry `functions`, the application dashboard and alerts.
-This is what dev holds. prd holds only the gateway and `hello` until the next release (see the
-summary).
+Both environments hold the same resources.
 
 ### Access stack, in both projects
 
@@ -106,7 +101,7 @@ is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the beha
 | Pool provider | `github-actions` | Accepts GitHub's OIDC tokens, only from `R-PalaceOnDanse/Cloud-Native-DevOps` |
 | Service account | `github-plan` | Read-only identity for `terraform plan`, usable by any workflow of the repository |
 | Service account | `github-apply` | Identity for apply and destroy, usable only by the GitHub environment of the same name as the project's environment |
-| Project roles of `github-plan` | Viewer, Security Reviewer | Refresh the state and read IAM policies |
+| Project roles of `github-plan` | Viewer, Security Reviewer, Service Usage Consumer, API Keys Viewer, Firebase Rules Viewer | Refresh the state and read IAM policies |
 
 | Project roles of `github-apply` | Scoped least-privilege roles, listed in `infra/access/main.tf` (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Artifact Registry Admin). Service Management Admin is added by PR #188 | Create resources and their IAM bindings without broad Editor permissions |
 | State bucket role | `roles/storage.objectAdmin` on the bucket, for both accounts | Terraform writes a lock even for a plan |

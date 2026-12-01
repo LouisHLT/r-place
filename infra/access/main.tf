@@ -17,6 +17,8 @@ locals {
     "roles/serviceusage.serviceUsageConsumer",
     # The serverless stack has an API key: refreshing it reads its value.
     "roles/serviceusage.apiKeysViewer",
+    # The serverless stack deploys the Firestore rules: Viewer cannot read a rules release.
+    "roles/firebaserules.viewer",
   ]
 
   # Scoped administrative roles following least-privilege principles, replacing the broad roles/editor:

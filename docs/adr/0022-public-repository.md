@@ -17,7 +17,7 @@ silently switch off:
   apply.
 
 These controls are what the subject grades in §5.3 (branch protection, review before deploy) and C04
-(protected production). See [defense-checklist.md](../defense-checklist.md) and
+(protected production). See
 [security-walkthrough.md](../security-walkthrough.md#4-repository-and-workflow-controls).
 
 ## Options considered
