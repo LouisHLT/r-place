@@ -33,3 +33,8 @@ scanning can be enabled on the repository in addition, since it costs nothing.
   added; the hook only protects clones where the hooks are active, which `CLAUDE.md` rule 9
   requires.
 - Follow-up work or new ADRs triggered: a CI scan of the full history if hooks prove unreliable.
+
+Update 2026-11-30: `.githooks/` and `CLAUDE.md` were removed (commit `01a662a`). gitleaks 8.21.4
+now scans the whole history in the `secret-scan` workflow on every pull request and push to
+`main`, and its `gitleaks` check is required by the `main` ruleset. See [ci.md](../ci.md) and
+[ADR-0015](0015-secrets-in-secret-manager.md).

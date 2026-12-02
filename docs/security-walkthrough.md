@@ -4,11 +4,8 @@ The security points of subject §5.3, each with where it is defined and how to p
 commands assume prd (`gcloud config set project teampasx-cloudnative-prd`); replace with dev as
 needed. `GW` is `terraform -chdir=infra/serverless output -raw gateway_url`.
 
-The reference is `main` plus three pull requests:
-
-- #176: discord-proxy publishes, plus Cloud Trace spans;
-- #177: Firebase Hosting;
-- #178: snapshot-notifier.
+The reference is `main`, which includes #176 (discord-proxy publishes, plus Cloud Trace spans),
+#177 (Firebase Hosting) and #178 (snapshot-notifier).
 
 ## 1. Claims and proofs
 
@@ -25,10 +22,10 @@ The reference is `main` plus three pull requests:
 | Secrets live in Secret Manager; Terraform creates the secret, never its value | `infra/serverless/secrets.tf`, `infra/access/runner_secret.tf`, `grafana_secret.tf` | `gcloud secrets get-iam-policy <secret>`: one accessor each (§3); `terraform state show` holds no value |
 | No long-lived cloud key in GitHub | WIF pool `github`, provider `github-actions` (`infra/access/main.tf`); `.github/actions/terraform-init` uses `google-github-actions/auth` with `workload_identity_provider`; `frontend-deploy.yml` reuses those credentials for firebase-tools (no `FIREBASE_TOKEN`) | Repository secrets hold no GCP key; `gcloud iam service-accounts keys list --iam-account=github-apply@teampasx-cloudnative-prd.iam.gserviceaccount.com --managed-by=user` -> empty; `auth-check` workflow |
 | The apply identity is usable only from its own GitHub environment | `apply_from_environment` binds `attribute.environment/{env}`; `attribute_condition` limits the repository | `auth-check` jobs *apply account is refused outside an environment* and *prd apply account is refused to a job of the dev environment* pass |
-| prd changes need a human approval | GitHub environment `prd` with required reviewers (the three members) | The `*-prd` jobs of `terraform-deploy` wait on *Review deployments* |
+| prd changes need a human approval | GitHub environment `prd` with required reviewers (the three members) | The prd jobs of `terraform-deploy` (`terraform-run` and the `deploy` job of `frontend-deploy`) wait on *Review deployments* |
 | Signing without key files | `roles/iam.serviceAccountTokenCreator` of `fn-auth-callback` and `fn-snapshot-notifier` **on themselves** (IAM signBlob) | No user-managed key on any SA: `gcloud iam service-accounts keys list --iam-account=<sa> --managed-by=user` |
 | HTTPS everywhere | Gateway `schemes: [https]`; Cloud Run functions, Firebase Hosting, Firestore, Cloud Trace API and Discord are HTTPS only | Every URL in the demo is `https://`. What `http://` on the gateway answers is to be checked live |
-| Clients cannot write to the database | `infra/serverless/firestore.rules`: deny by default, `allow write: if false` everywhere, read of `chunks` and `config` only if `request.auth != null`, nothing on `ratelimits` | A write from the browser console fails with *Missing or insufficient permissions* |
+| Clients cannot write to the database | `infra/serverless/firestore.rules`: deny by default, `allow write: if false` everywhere, read of `chunks` and `config` only if `request.auth != null`, read of `ratelimits/{userId}` only by its owner (`request.auth.uid == 'discord:' + userId`) | A write from the browser console fails with *Missing or insufficient permissions* |
 | Admin commands are checked by the backend | The proxy has no business logic. `isUserAdmin` in `draw-worker/src/admin-auth.ts` checks the role `ADMIN_ROLE_ID`, `ADMIN_USER_IDS` and `config/system.admins` | `/admin pause` from a non-admin -> refused, logged *Unauthorized admin command* |
 | Credentials are not logged | `snapshot-notifier` never logs the signed URL or the interaction token (comment in `index.ts`) | Logs Explorer on `snapshot-notifier` |
 | Secrets are not committed | `secret-scan` (gitleaks, whole history) on every PR and push to `main`; required by the ruleset | green `secret-scan` check |
@@ -51,8 +48,8 @@ From `infra/serverless/iam.tf`, `pubsub.tf`, `secrets.tf`, the `function_*.tf` i
 | Cloud Storage service agent (Google-managed) | bucket notification `snapshot-ready` | `roles/pubsub.publisher` on `snapshot-ready` only |
 | `fn-hello` | hello (C05 demo) | `roles/logging.logWriter`, `roles/cloudtrace.agent`; `roles/secretmanager.secretAccessor` on `hello-greeting` |
 | `fn-build` | Cloud Build of every function, images to the Artifact Registry repository `functions` | `roles/logging.logWriter`, `roles/artifactregistry.writer`, `roles/storage.objectViewer` |
-| `github-plan` | PR workflows (any workflow of the repository) | `roles/viewer`, `roles/iam.securityReviewer`, `roles/serviceusage.serviceUsageConsumer`, `roles/serviceusage.apiKeysViewer`, custom `helmStateReader` (`container.secrets.get/list`); `roles/storage.objectAdmin` on the state bucket |
-| `github-apply` | jobs of the GitHub environment `{env}`: `terraform-run`, `frontend-deploy` | Scoped admin roles, **no Editor** (`infra/access/main.tf`); `roles/storage.objectAdmin` on the state bucket. The roles: networkAdmin, container.admin, serviceUsageAdmin, serviceAccountAdmin/User, projectIamAdmin, secretmanager.admin, run.admin, cloudfunctions.admin, apigateway.admin, apiKeysAdmin, storage.admin, monitoring.admin, logging.admin, pubsub.admin, datastore.owner, firebaserules.admin, firebase.admin (also deploys Hosting), identityplatform.admin, serviceAccountTokenCreator, artifactregistry.admin |
+| `github-plan` | PR workflows and the `build` job of `frontend-deploy` (any workflow of the repository) | `roles/viewer`, `roles/iam.securityReviewer`, `roles/serviceusage.serviceUsageConsumer`, `roles/serviceusage.apiKeysViewer`, custom `helmStateReader` (`container.secrets.get/list`); `roles/storage.objectAdmin` on the state bucket |
+| `github-apply` | jobs of the GitHub environment `{env}`: `terraform-run`, `frontend-deploy` | Scoped admin roles, **no Editor** (`infra/access/main.tf`); `roles/storage.objectAdmin` on the state bucket. The roles: networkAdmin, container.admin, serviceUsageAdmin, serviceAccountAdmin/User, projectIamAdmin, secretmanager.admin, run.admin, cloudfunctions.admin, apigateway.admin, servicemanagement.admin (enables the API Gateway managed service), apiKeysAdmin, storage.admin, monitoring.admin, logging.admin, pubsub.admin, datastore.owner, firebaserules.admin, firebase.admin (also deploys Hosting), identityplatform.admin, artifactregistry.admin. No project-wide serviceAccountTokenCreator |
 | KSA `external-secrets` (Workload Identity) | External Secrets Operator | `roles/secretmanager.secretAccessor` on `arc-github-token`, `arc-github-app-id`, `arc-github-app-installation-id`, `arc-github-app-private-key`, `grafana-admin-password` only |
 | KSA `grafana` (Workload Identity) | Grafana | `roles/monitoring.viewer` |
 
@@ -86,10 +83,10 @@ Other credentials:
 - **Ruleset `protect-main`**, active on `main`. It requires:
   - a pull request with 1 approving review;
   - signed commits;
-  - the gitleaks check;
+  - the `gitleaks` check (job of `secret-scan`);
   - no force push, no deletion.
 
-  New unsigned commits cannot reach `main` any more. GitHub reports 24 unverified commits out of 197
+  New unsigned commits cannot reach `main` any more. GitHub reports 24 unverified commits out of 242
   on `main`, all from before the ruleset. (A local `git log --format=%G?` cannot verify SSH
   signatures, so it shows more.)
 - **GitHub environments.** `dev` and `prd` hold the apply account. `prd` requires a reviewer (the

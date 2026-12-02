@@ -39,3 +39,17 @@ snapshot bucket" event.
 - To verify before implementing: that the gateway forwards the raw request body unchanged, which
   the Discord signature check requires; and Pub/Sub ordering-key behaviour used in ADR-0007.
 - Follow-up work: a first function behind the gateway is the first section 3 issue.
+
+## Update 2026-11-30
+
+The decision holds; the implementation differs in its details ([serverless.md](../serverless.md),
+[events.md](../events.md)):
+
+- One topic, `pixel-draw-events`, carries both event types (`pixel.draw`, `discord.command`); the
+  type is in the envelope and in the `eventType` attribute. `snapshot.requested` is never published.
+- Dead letters: `pixel-draw-events-dlq` and `snapshot-ready-dlq`, after 5 delivery attempts.
+- The snapshot event uses a Cloud Storage notification to the `snapshot-ready` topic
+  (`OBJECT_FINALIZE` of `snapshots/*`), pushed to `snapshot-notifier`, not Eventarc.
+- Push subscriptions authenticate with an OIDC token of the `pubsub-push` service account, the only
+  invoker of `draw-worker` and `snapshot-notifier` (both `ALLOW_INTERNAL_ONLY`).
+- No ordering keys: consistency comes from Firestore transactions (ADR-0007 update).

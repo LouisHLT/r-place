@@ -13,7 +13,7 @@ The values that configure each environment (project ID, region, network ranges, 
 in `infra/<stack>/<env>.tfvars` and `infra/<stack>/backends/<env>.hcl`; this page does not repeat
 them. How to run the code is in [infra.md](infra.md).
 
-The deployment state below was read from the `terraform-deploy` runs on **2026-11-30**. The
+The deployment state below was read from the `terraform-deploy` runs on **2026-12-02**. The
 foundation and serverless stacks are applied only by that workflow, so its last green run per
 environment tells which version of the code an environment runs. Re-read the runs (*Actions >
 terraform-deploy*) before relying on it.
@@ -25,12 +25,20 @@ terraform-deploy*) before relying on it.
 | Created | 2026-10-22 | 2026-10-23 |
 | Billing | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) | enabled; one budget with alerts, in the access stack (`015B95-C1627B-339E15`) |
 | Access stack | applied by hand (see below) | applied by hand (see below) |
-| Foundation stack | `v1.1.0`, applied 2026-11-30 | `v1.0.0`, applied 2026-11-30 |
-| Serverless stack | `v1.1.0`, applied 2026-11-30 | `v1.0.0`, applied 2026-11-30 |
-| Frontend (Firebase Hosting) | `v1.1.0`, deployed 2026-11-30 | `v1.0.0`, deployed 2026-11-30 |
+| Foundation stack | `v1.2.0`, applied 2026-12-02 | `v1.2.0`, applied 2026-12-02 |
+| Serverless stack | `v1.2.0`, applied 2026-12-02 | `v1.2.0`, applied 2026-12-02 |
+| Frontend (Firebase Hosting) | `v1.2.0`, deployed 2026-12-02 | `v1.2.0`, deployed 2026-12-02 |
 
 A release applies dev first, then waits for the approval of the `prd` environment before it applies
-prd. The prd jobs of `v1.1.0` are waiting for that approval.
+prd. Both environments run the same version.
+
+Values set by hand in each project after the first serverless apply (Terraform creates the secrets
+empty): the versions of the secrets `discord-public-key` and `discord-client-secret`. The Discord
+application is shared by both environments, so its *Interactions Endpoint URL* points at the
+gateway of one environment at a time (prd for the defense).
+
+Pull request jobs run on the self-hosted runners of prd: the repository variable `RUNNER_LABEL` is
+`arc-prd` (set on 2026-12-01). Release and destroy jobs stay on GitHub-hosted runners.
 
 ## Working with environments
 
@@ -65,8 +73,8 @@ Defined in `infra/foundation`, applied by `terraform-deploy` (versions in the su
 |---|---|---|---|
 | VPC (`google_compute_network`) | `teampasx-dev-vpc` | `teampasx-prd-vpc` | Dedicated custom-mode VPC |
 | Subnet (`google_compute_subnetwork`) | `teampasx-dev-vpc-subnet` (`10.10.0.0/24`) | `teampasx-prd-vpc-subnet` (`10.20.0.0/24`) | Primary subnet for GKE nodes with Private Google Access |
-| Pods Range (secondary) | `teampasx-dev-vpc-pods` (`10.11.0.0/16`) | `teampasx-prd-vpc-pods` (`10.21.0.0/16`) | Alias IP range for Kubernetes Pods |
-| Services Range (secondary) | `teampasx-dev-vpc-services` (`10.12.0.0/20`) | `teampasx-prd-vpc-services` (`10.22.0.0/20`) | Alias IP range for Kubernetes Services |
+| Pods Range (secondary) | `pods-range` (`10.11.0.0/16`) | `pods-range` (`10.21.0.0/16`) | Alias IP range for Kubernetes Pods |
+| Services Range (secondary) | `services-range` (`10.12.0.0/20`) | `services-range` (`10.22.0.0/20`) | Alias IP range for Kubernetes Services |
 | Cloud Router (`google_compute_router`) | `teampasx-dev-vpc-router` | `teampasx-prd-vpc-router` | Regional router in `europe-west1` |
 | Cloud NAT (`google_compute_router_nat`) | `teampasx-dev-vpc-nat` | `teampasx-prd-vpc-nat` | Egress NAT for private nodes and runners |
 | GKE Cluster (`google_container_cluster`) | `teampasx-dev-vpc-gke` | `teampasx-prd-vpc-gke` | Private GKE cluster in `europe-west1-b` for CI/CD runners |
@@ -76,7 +84,7 @@ Defined in `infra/foundation`, applied by `terraform-deploy` (versions in the su
 | Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | same as dev | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
 | Grafana (`helm_release`) and the PodMonitoring of the runner controller | applied | applied | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
 | Workload Identity and External Secrets Operator (`helm_release`) | applied | applied | Copies the runner credentials from Secret Manager into the cluster ([ADR-0016](adr/0016-external-secrets-operator.md)) |
-| Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners on the `runner-pool` ([ADR-0014](adr/0014-actions-runner-controller.md)) |
+| Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners (`runner_max_count`) on the `runner-pool`, authenticated with the token in `arc-github-token` (`runner_auth_type = "token"`) until the GitHub App secrets have values (#175) ([ADR-0014](adr/0014-actions-runner-controller.md)) |
 
 ### Serverless stack, in both projects
 
@@ -93,7 +101,7 @@ Both environments hold the same resources.
 
 Defined in `infra/access`, applied by hand on 2026-10-23 with a project Owner's login. The design
 is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the behaviour in
-[infra.md](infra.md#github-actions-authentication). Each project holds the same 16 resources:
+[infra.md](infra.md#github-actions-authentication). Each project holds the same resources:
 
 | Resource | Name | Purpose |
 |---|---|---|
@@ -101,16 +109,15 @@ is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the beha
 | Pool provider | `github-actions` | Accepts GitHub's OIDC tokens, only from `R-PalaceOnDanse/Cloud-Native-DevOps` |
 | Service account | `github-plan` | Read-only identity for `terraform plan`, usable by any workflow of the repository |
 | Service account | `github-apply` | Identity for apply and destroy, usable only by the GitHub environment of the same name as the project's environment |
-| Project roles of `github-plan` | Viewer, Security Reviewer, Service Usage Consumer, API Keys Viewer, Firebase Rules Viewer | Refresh the state and read IAM policies |
-
-| Project roles of `github-apply` | Scoped least-privilege roles, listed in `infra/access/main.tf` (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Artifact Registry Admin). Service Management Admin is added by PR #188 | Create resources and their IAM bindings without broad Editor permissions |
+| Project roles of `github-plan` | Viewer, Security Reviewer, Service Usage Consumer, API Keys Viewer, Firebase Rules Viewer (#196), custom role `helmStateReader` | Refresh the state, read IAM policies, the API key, the Firestore rules and the Helm release records |
+| Project roles of `github-apply` | Scoped least-privilege roles, `apply_project_roles` in `infra/access/main.tf` (Compute Network Admin, Kubernetes Engine Admin, Service Usage Admin, Service Account Admin, Service Account User, Project IAM Admin, Secret Manager Admin, Cloud Run Admin, Cloud Functions Admin, API Gateway Admin, Service Management Admin (#188), API Keys Admin, Storage Admin, Monitoring Admin, Logging Admin, Pub/Sub Admin, Datastore Owner, Firebase Rules Admin, Firebase Admin, Identity Platform Admin, Artifact Registry Admin); no project-wide Service Account Token Creator | Create resources and their IAM bindings without broad Editor permissions |
 | State bucket role | `roles/storage.objectAdmin` on the bucket, for both accounts | Terraform writes a lock even for a plan |
 | Impersonation bindings | `roles/iam.workloadIdentityUser` on each account | Who may use each account, as described above |
-| Enabled APIs | Cloud Resource Manager, IAM, IAM Credentials, Security Token Service | Required by the federation; left enabled on destroy |
+| Enabled APIs | Cloud Resource Manager, IAM, IAM Credentials, Security Token Service, Cloud Billing, Secret Manager | Required by the federation, the budget and the secrets; left enabled on destroy |
 | Secret `grafana-admin-password` | Secret Manager | Admin password of Grafana, value added by hand, `prevent_destroy` |
-| Secret `arc-github-token` and the Secret Manager API | Secret Manager | GitHub token of the runner controller, value added by hand, `prevent_destroy` ([ADR-0016](adr/0016-external-secrets-operator.md)) |
+| Secret `arc-github-token` | Secret Manager | GitHub token of the runner controller, value added by hand, `prevent_destroy` ([ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Secrets `arc-github-app-id`, `arc-github-app-installation-id`, `arc-github-app-private-key` | Secret Manager | GitHub App credentials of the runner controller, values added by hand, `prevent_destroy` (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)) |
-| Billing viewer of the instructor and budget | Billing account `015B95-C1627B-339E15` (free credits) | Managed as code; the bindings of the previous account `01A021-589B0D-8ED8BC` are only forgotten by Terraform, remove them by hand |
+| Human access, billing viewer of the instructor, and budget (`members.tf`, `budget.tf`) | Billing account `015B95-C1627B-339E15` (free credits) | Managed as code; the bindings of the previous account `01A021-589B0D-8ED8BC` are only forgotten by Terraform, remove them by hand |
 
 The full names of the provider and of the two accounts are the outputs of the stack
 (`terraform -chdir=infra/access output`).

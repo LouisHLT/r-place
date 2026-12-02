@@ -5,7 +5,7 @@
 - **Deciders**: project owner, team approval through pull request review
 - **Supersedes**: none
 - **Resolves**: Decision #66 (Part of Epic #115 / Milestone 6)
-- **Implemented by**: [tests/load/burst-load.mjs](../tests/load/burst-load.mjs), [docs/load-testing.md](../load-testing.md) (Issue #90)
+- **Implemented by**: [tests/load/burst-load.mjs](../../tests/load/burst-load.mjs), [docs/load-testing.md](../load-testing.md) (Issue #90)
 
 ## Context
 
@@ -52,7 +52,7 @@ GitHub Decision **#66** asks:
 ## Decision
 
 The team adopts a **Hybrid Approach**:
-1. **Automated CLI & CI Tooling**: Adopt **Option 3 (Custom Native Node.js Script)** as the official, repeatable load generator ([tests/load/burst-load.mjs](../tests/load/burst-load.mjs)).
+1. **Automated CLI & CI Tooling**: Adopt **Option 3 (Custom Native Node.js Script)** as the official, repeatable load generator ([tests/load/burst-load.mjs](../../tests/load/burst-load.mjs)).
 2. **Interactive Defense Demonstration**: Complement the CLI script with **Option 4 (Frontend Brush Tool)** during the live presentation so the jury can observe both programmatic bursts and interactive user drawing simultaneously.
 
 ### Selected Scenarios
@@ -73,8 +73,13 @@ The team adopts a **Hybrid Approach**:
 
 - **Positive**:
   - Zero friction: any teammate or runner can run `node tests/load/burst-load.mjs` immediately without installing Python, Locust, or k6.
-  - Deterministic CI verification with 9 automated tests in [tests/load/burst-load.test.mjs](../tests/load/burst-load.test.mjs).
+  - Deterministic CI verification with 9 automated tests in [tests/load/burst-load.test.mjs](../../tests/load/burst-load.test.mjs).
   - Clear runbook in [docs/load-testing.md](../load-testing.md) mapping directly to Cloud Monitoring dashboards.
   - Fulfills all criteria of Decision #66 and Issue #90.
 - **Negative / Trade-offs Accepted**:
   - Does not generate interactive HTML reports natively; this is an intentional design choice, as the project explicitly requires proving scaling via **Google Cloud Monitoring dashboards** ([infra/serverless/dashboards.tf](../../infra/serverless/dashboards.tf)), not third-party reporting tools.
+
+Update 2026-11-30: no workflow runs the load generator or its dry run. The script is run by hand;
+its 9 tests and the dry run (`npm run test:load`) are started from the root `package.json`, which
+CI does not call. The runner side is loaded separately by the `runner-load-test` workflow
+(see [load-testing.md](../load-testing.md)).

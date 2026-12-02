@@ -34,3 +34,6 @@ new ADR.
   Terraform lands, tflint is installed but unused.
 - Follow-up work or new ADRs triggered: wiring in CI and in `.githooks/pre-commit`; a possible
   security scanner.
+
+Update 2026-11-30: tflint v0.53.0 runs in the `static` job of `terraform-ci` for each stack, with
+`.tflint.hcl`. The pre-commit hook was removed (commit `01a662a`). See [ci.md](../ci.md).

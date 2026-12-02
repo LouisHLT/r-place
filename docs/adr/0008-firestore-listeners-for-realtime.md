@@ -39,3 +39,13 @@ recorded in a new ADR.
   against Firebase (ADR-0009).
 - To verify during implementation: the maximum number of tiles one client can listen to, and the
   cost of a load test with several viewers.
+
+## Update 2026-11-30
+
+Option 1 is implemented, without the delta collection or the CDN tiles. The worker writes the
+64×64 chunk documents directly (ADR-0007 update), and a client listens with `onSnapshot` to the
+`chunks/{chunkId}` documents of its viewport and to `config/system`
+(`app/frontend/src/realtime/firestore-provider.ts`). Each change sends the whole chunk document, not a
+delta. The delta helper (`app/common/src/deltas.ts`) and a read rule on
+`chunks/{chunkId}/deltas/{deltaId}` exist, but nothing writes deltas and no TTL policy is deployed.
+The rules are in `infra/serverless/firestore.rules`.

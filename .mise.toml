@@ -10,12 +10,9 @@ tflint = "0.53"
 gitleaks = "8.21"
 
 [tasks.setup]
-description = "Install the pinned tools and activate the git hooks"
-run = [
-  "mise install",
-  "git config core.hooksPath .githooks",
-]
+description = "Install the pinned tools"
+run = "mise install"
 
 [tasks.check]
-description = "Run the documentation check"
-run = "node scripts/check-docs.mjs"
+description = "Run the unit tests of every package"
+run = "npm test"

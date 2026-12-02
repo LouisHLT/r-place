@@ -22,7 +22,7 @@ Specifically:
 - **Implementation**:
   - `infra/serverless/firestore.rules` specifies the security policy (default deny, authenticated read on `chunks/{chunkId}` and `config/{docId}`, all client writes denied).
   - `infra/serverless/firestore_rules.tf` provisions the ruleset and release linked to the default Firestore Native instance.
-- **Validation**: Rules policy tested in Node.js unit tests (`app/frontend/src/rules.test.ts`), confirming that unauthenticated reads are rejected, authenticated reads are permitted, and all client writes are denied.
+- **Validation**: Rules policy tested in Node.js unit tests (`app/frontend/src/tests/rules.test.ts`), confirming that unauthenticated reads are rejected, authenticated reads are permitted, and all client writes are denied.
 
 ### 2. Custom Token Authentication Loop
 - **Capability**: Fully supported.
@@ -53,3 +53,13 @@ ADR-0008 and ADR-0009 **hold completely**. No superseding decision or architectu
   - High performance: 60 FPS viewport rendering with event-driven delta updates and zero polling loops.
 - Negative / Accepted trade-offs:
   - Deployment of static frontend assets is handled by the frontend CI pipeline rather than embedding binary assets into Terraform state.
+
+## Update 2026-11-30
+
+- `firebase.json` is `app/frontend/firebase.json`. Each release builds the frontend from
+  `terraform output -json frontend_build_env` and deploys it to the default Hosting site
+  ([frontend.md](../frontend.md#9-build-and-deployment-issue-168)).
+- The real-time path listens to the chunk documents (`chunks/{chunkId}`) and to `config/system`,
+  not to delta documents: no function writes deltas (see the update in ADR-0008).
+- The rules allow reads on `chunks/{chunkId}/deltas/{deltaId}` too, and deny all client access to
+  `ratelimits/{userId}`.

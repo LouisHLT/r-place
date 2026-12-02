@@ -156,11 +156,13 @@ After review and merge, a signed tag `vX.Y.Z` on `main` starts `terraform-deploy
 this order: `check-tag`, `foundation-dev`, `serverless-dev`, `frontend-dev`, then `foundation-prd`,
 `serverless-prd`, `frontend-prd`.
 
-Each job runs in the GitHub environment of the same name, which is the only way to impersonate
-**github-apply**. The `prd` environment has required reviewers (the three members), so prd starts
-only after an approval. `frontend-deploy.yml` (job *deploy frontend to {env}*) builds `app/frontend`
-from the Terraform output `frontend_build_env`. It then runs `firebase deploy --only hosting` with
-firebase-tools 15.36.0, using the same keyless credentials. The access stack is applied by hand by
+Each apply or deploy job runs in the GitHub environment `dev` or `prd`, which is the only way to
+impersonate **github-apply**. The `prd` environment has required reviewers (the three members), so
+prd starts only after an approval. `frontend-deploy.yml` has two jobs. *build frontend for {env}*
+runs `npm ci`, then authenticates as **github-plan** only to read the Terraform output
+`frontend_build_env`, and builds `app/frontend`. *deploy frontend to {env}* runs in the environment
+and deploys that build with `firebase deploy --only hosting` (firebase-tools 15.36.0) as
+**github-apply**, with the same keyless credentials. The access stack is applied by hand by
 an Owner, because the pipeline runs with its identities ([ci.md](ci.md), ADR-0011, ADR-0012).
 
 No key is stored in GitHub. The job presents its GitHub OIDC token to the workload identity pool
@@ -209,7 +211,7 @@ users `ADMIN_USER_IDS`, or `config/system.admins` (ADR-0019).
 1. The browser loads the static bundle from the Firebase Hosting default site
    (`https://{project}.web.app`, `google_firebase_hosting_site.default`, config
    `app/frontend/firebase.json`).
-2. *Connexion Discord* redirects to Discord OAuth2 (scope `identify`) with an anti-CSRF `state`.
+2. *Login with Discord* redirects to Discord OAuth2 (scope `identify`) with an anti-CSRF `state`.
    Discord sends the browser back to the frontend origin with a `code`.
 3. The browser posts `code` and `state` to `POST /auth/discord/callback`. `auth-callback` reads
    `discord-client-secret` from Secret Manager and exchanges the code with Discord. It drops the
@@ -299,7 +301,7 @@ to `pixel-draw-events-dlq` or `snapshot-ready-dlq`, oldest unacked message on `d
 
 | Identity | Used by | Grants (from the Terraform code) |
 |---|---|---|
-| `github-plan` | PR workflows | viewer, iam.securityReviewer, serviceUsageConsumer, apiKeysViewer, custom `helmStateReader`; objectAdmin on the state bucket |
+| `github-plan` | PR workflows; build job of frontend-deploy (reads Terraform outputs) | viewer, iam.securityReviewer, serviceUsageConsumer, apiKeysViewer, custom `helmStateReader`; objectAdmin on the state bucket |
 | `github-apply` | jobs of the GitHub environment `{env}` only (terraform-run, frontend-deploy) | scoped admin roles listed in `infra/access/main.tf` (no Editor), including firebase.admin and artifactregistry.admin; objectAdmin on the state bucket |
 | `api-gateway` | API Gateway (minted by the API Gateway service agent) | `run.invoker` on `hello`, `discord-proxy`, `web-draw-proxy`, `auth-callback` only |
 | `fn-discord-proxy` | discord-proxy | logWriter, cloudtrace.agent; accessor on `discord-public-key`; publisher on `pixel-draw-events` (topic-level) |

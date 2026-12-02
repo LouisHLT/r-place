@@ -36,7 +36,8 @@ Inverse mapping back to global coordinates:
 $$x = \text{chunkX} \times 64 + \text{localX}$$
 $$y = \text{chunkY} \times 64 + \text{localY}$$
 
-Implemented and tested in `app/common/src/canvas/coordinates.ts`.
+Implemented and tested in `app/common/src/canvas/coordinates.ts`; the worker uses its own copy
+(`getChunkCoordinates` in `app/functions/draw-worker/src/store.ts`).
 
 ---
 
@@ -50,28 +51,36 @@ Implemented and tested in `app/common/src/canvas/coordinates.ts`.
     "chunkId": "chunk_0_0",
     "chunkX": 0,
     "chunkY": 0,
+    "epoch": 1,
     "pixels": {
       "0,0": {
         "color": "#ff0000",
-        "author": "123456789012345678",
+        "author": "alice",
         "timestamp": 1700000000000
       },
       "12,34": {
         "color": "#00ff00",
-        "author": "987654321098765432",
+        "author": "bob",
         "timestamp": 1700000005000
       }
     },
+    "processedEvents": ["b3c95a28-6e54-4a52-b88d-71b31526a419"],
     "updatedAt": 1700000005000
   }
   ```
+- **Rules**:
+  - Written only by `draw-worker`, one Firestore transaction per chunk that also reads `config/system`
+    (`app/functions/draw-worker/src/firestore-store.ts`).
+  - `author` is the Discord display name (or `discord:<id>` when there is none); colors are stored
+    lowercase. Last write wins per pixel, by event timestamp.
+  - `epoch`: a chunk older than `config/system.epoch` is treated as empty (see `/admin clear` below).
+  - `processedEvents`: the last 50 event IDs applied to the chunk, so a redelivered event is skipped.
 
-### B. Collection `rate_limits` (Per-user Rate Limiting)
-- **Path**: `rate_limits/{userId}` (where `userId` is the Discord snowflake ID)
+### B. Collection `ratelimits` (Per-user Rate Limiting)
+- **Path**: `ratelimits/{userId}` (where `userId` is the Discord snowflake ID)
 - **Document Schema**:
   ```json
   {
-    "userId": "123456789012345678",
     "tokens": 18.5,
     "lastRefill": 1700000000000,
     "overrideLimit": null,
@@ -81,23 +90,37 @@ Implemented and tested in `app/common/src/canvas/coordinates.ts`.
 - **Rules**:
   - Default rate limit: **20 pixels per minute** per user.
   - Refill algorithm: Continuous token bucket based on elapsed time.
-  - `overrideLimit`: Set by `/admin ratelimit <user> <limit>` to adjust quotas.
+  - A batch larger than the limit is refused whole.
+  - `overrideLimit`: Set by `/admin ratelimit user:<user> limit:<pixels per minute>`; `0` disables drawing for that user.
+  - No client access (`firestore.rules`).
 
-### C. Collection `session` (Canvas Control)
-- **Path**: `session/state` (singleton document)
+### C. Document `config/system` (Canvas Control)
+- **Path**: `config/system` (singleton document)
 - **Document Schema**:
   ```json
   {
     "paused": false,
+    "epoch": 1,
+    "lastClearedAt": 1700000000000,
+    "lastClearEventId": "e6f81a72-1b3c-482a-9e12-3b2d184a81c4",
+    "admins": ["123456789012345678"],
     "updatedBy": "123456789012345678",
     "updatedAt": 1700000000000
   }
   ```
 - **Rules**:
-  - Controlled by `/admin pause` and `/admin resume`.
-  - When `paused: true`, all `/draw` and frontend write operations are rejected immediately.
+  - `paused`: set by `/admin pause` and `/admin resume`. While `true`, the worker rejects every draw (web and Discord).
+  - `epoch`: incremented by `/admin clear` (idempotent on `lastClearEventId`), which then deletes the `chunks` collection.
+  - `admins`: extra admin Discord IDs, on top of `ADMIN_USER_IDS` and `ADMIN_ROLE_ID`.
+  - Read by signed-in clients (the frontend listens to it), never written by them.
 
-### D. Subcollection `deltas` (Real-time Stream with TTL — Issue #58)
+### D. Subcollection `deltas` (not in use — Issue #58)
+
+> Not written in production: no function creates delta documents, and the frontend listens to the
+> chunk documents themselves (`chunks/{chunkId}`) and to `config/system`. The schema, the helper
+> (`app/common/src/deltas.ts`) and a read rule in `firestore.rules` remain; no Firestore TTL policy
+> is deployed.
+
 - **Path**: `chunks/{chunkId}/deltas/{deltaId}` (e.g. `chunks/chunk_0_0/deltas/delta_1700000000000_abc123`)
 - **Document Schema**:
   ```json
@@ -117,25 +140,26 @@ Implemented and tested in `app/common/src/canvas/coordinates.ts`.
     "expiresAt": 1700000305000
   }
   ```
-- **Rules**:
-  - Emitted by workers on each write.
-  - Carries a TTL (`expiresAt = createdAt + 300s`) for automatic Firestore document deletion.
-  - Read-only for authenticated web clients (`firestore.rules`).
+- **Design** (helper only): `expiresAt = createdAt + 300s`, read-only for signed-in clients.
 
-### E. Tile Image Renderer & Cloud Storage Caching (Issue #54)
-- **Path**: `gs://<snapshot-bucket>/tiles/{chunkId}.png`
-- **Output**: 64 × 64 PNG image (standard standard IHDR + IDAT deflate + IEND).
-- **Delivery**: Cloud Storage bucket (private) fronted by Cloud CDN with pre-authenticated caching.
-- **Rules**: Regenerated on chunk modification (`renderTileToPng`) to enable instant visual hydration upon viewport initialization before attaching Firestore `onSnapshot` listeners.
+### E. Snapshots in Cloud Storage
+- **Path**: `gs://<project>-canvas-snapshots/snapshots/<ISO timestamp>.png` (e.g. `snapshots/2026-11-25T14-03-07-123Z.png`)
+- **Output**: one PNG of the painted area (bounding box plus a margin), longest side at most 1024 pixels.
+- **Delivery**: private bucket; `snapshot-notifier` signs a V4 read URL valid 1 hour ([serverless.md](serverless.md#the-application-pipeline-c06--c07)).
+- The per-chunk tile renderer of Issue #54 (`renderTileToPng`, `app/common/src/tile-renderer.ts`) is
+  tested but not used: no tile is stored and no Cloud CDN is deployed.
 
 ---
 
 ## 4. Local Testing & Verification ($0 Cloud Spend)
 
-The entire data model, coordinate translation, transactional mutation, delta TTL, and tile image rendering logic is fully unit-tested with 0 cloud dependencies:
+The shared helpers (coordinates, colors, rate limit, delta and tile helpers) are unit-tested with no cloud dependency:
 
 ```bash
 cd app/common
 npm install
 npm test
 ```
+
+The worker's own storage logic (chunk grouping, token bucket, epochs, idempotence) is tested with
+in-memory stores in `app/functions/draw-worker` (`npm test`); the Firestore code path runs on dev.

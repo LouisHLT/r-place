@@ -1,6 +1,6 @@
 ## Context
 
-{{`Closes #<issue number>` if the project links work to issues, otherwise delete this line}}
+Closes #<issue number>
 
 ## Changes
 
@@ -9,7 +9,7 @@
 ## Decisions
 
 - [ ] No structural decision
-- [ ] An ADR or a decisions-log entry is added or updated: <link>
+- [ ] An ADR in `docs/adr/` is added or updated: <link>
 
 ## How to test
 
@@ -18,9 +18,8 @@
 
 ## Definition of done
 
-{{checklist built from the interview, for example: reviewed and approved · tests for new logic ·
-coverage threshold · lint/format/typecheck green · CI green · build artifact · documentation
-updated · demonstrable}}
-
+- [ ] Commits signed (**Verified** on GitHub)
+- [ ] CI green (`gitleaks` is required; `terraform-ci`, `frontend-ci`, `functions-ci` when they run)
+- [ ] Tests for new logic
 - [ ] Documentation updated for every surface this change touches — see `docs/README.md` (or N/A with a reason)
-- [ ] `project-sync` run, nothing left to fix
+- [ ] Reviewed and approved by a teammate

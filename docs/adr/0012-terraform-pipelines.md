@@ -57,3 +57,10 @@ Option 3.
 - Follow-up work: running these jobs on the self-hosted runners and switching between them
   (issue #73); posting the plan as a pull request comment if the summary proves too hidden; the
   serverless stack joins the matrix when it exists.
+
+Update 2026-11-30: the repository is now public ([ADR-0022](0022-public-repository.md)), so the
+environment `prd` requires a reviewer and the ruleset `protect-main` protects `main`. The pipeline
+now applies and destroys `foundation` and `serverless`, and the release also deploys the frontend
+(`frontend-deploy`): dev (foundation, serverless, frontend), then prd after approval. The checks
+can run on the self-hosted runners through the repository variable `RUNNER_LABEL`; the deploy,
+destroy and auth workflows stay on `ubuntu-latest`. See [ci.md](../ci.md).

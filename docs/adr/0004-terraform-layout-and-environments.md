@@ -45,3 +45,7 @@ environment are in `infra/foundation/backends/` and `infra/foundation/*.tfvars`;
   values shared between stacks are passed by hand.
 - Follow-up work: issue #27 implements the layout; the layout is described in
   `docs/architecture.md` when the folders exist.
+
+Update 2026-11-30: the three stacks exist, each with its own `backends/<env>.hcl` and
+`<env>.tfvars` (`infra/access/`, `infra/foundation/`, `infra/serverless/`), not only `foundation`.
+The layout is described in [infra.md](../infra.md#layout).

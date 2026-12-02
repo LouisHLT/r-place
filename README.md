@@ -5,7 +5,10 @@ foundation (network, IAM, GKE with self-hosted GitHub Actions runners) and a ser
 event-driven pixel canvas driven by a Discord bot and a real-time web frontend, in two
 environments, `dev` and `prd`.
 
-Status: the foundation's network (VPC, subnets, Cloud NAT) and private GKE cluster (system and autoscaling runner node pools) are deployed in `infra/foundation`. What is to be built is tracked in the GitHub issues, grouped by milestone.
+Status: the three Terraform stacks (`infra/foundation`, `infra/access`, `infra/serverless`), the
+functions (`app/functions`) and the frontend (`app/frontend`) are in place. A signed tag on `main`
+releases them to dev, then to prd after approval ([docs/ci.md](docs/ci.md)). Open work is tracked
+in the GitHub issues.
 
 ## Get started
 
@@ -30,7 +33,7 @@ echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc
 
 Open a new terminal. Do not install Terraform with `apt` or `snap`: you would get another version.
 
-**3. Install the tools and activate the git hooks.**
+**3. Install the tools.**
 
 ```bash
 mise run setup
@@ -55,34 +58,37 @@ Replace `dev` with `prd` for the other environment. The details, the rules about
 state, and how to change the code are in [docs/infra.md](docs/infra.md). The environments and their
 GCP projects are detailed in [docs/environments.md](docs/environments.md).
 
-**6. Check the documentation** (it also runs before every commit):
+**6. Run the application tests** (Node 22, installed by mise), after `npm ci` in `app/common`,
+`app/frontend` and each function under `app/functions`:
 
 ```bash
-mise run check
+npm test
 ```
+
+The other checks run in CI on each pull request ([docs/ci.md](docs/ci.md)).
 
 ## Work on the project
 
 1. Pick an issue and create a branch from `main`. Never commit to `main`.
 2. Commit with a [Conventional Commit](https://www.conventionalcommits.org/) message
-   (`feat: …`, `fix: …`, `docs: …`), signed with your GPG key (see the subject, section 1.2).
-   The git hooks reject a wrong message, a leaked secret, and a new part of the project that no
-   document covers.
+   (`feat: …`, `fix: …`, `docs: …`), signed with your GPG or SSH key
+   ([docs/development.md](docs/development.md#commit-and-tag-signing)). `main` refuses unsigned
+   commits.
 3. Update the documents that describe what you changed, in the same pull request.
-4. Open a pull request that contains `Closes #<issue>`. It needs one approval from a teammate.
-
-The full rules, including what an AI agent may do, are in [CLAUDE.md](CLAUDE.md).
+4. Open a pull request that contains `Closes #<issue>`. It needs one approval from a teammate and a
+   green `gitleaks` check.
 
 ## Repository layout
 
 | Path | Content |
 |---|---|
 | `infra/` | Terraform stacks, see [docs/infra.md](docs/infra.md) |
-| `docs/` | Documentation, starting at [docs/README.md](docs/README.md), and the official subject |
+| `app/` | Shared code (`common`), frontend (`frontend`) and Cloud Run functions (`functions`) |
+| `tests/` | Load test, see [docs/load-testing.md](docs/load-testing.md) |
+| `docs/` | Documentation, starting at [docs/README.md](docs/README.md) |
 | `docs/adr/` | Architecture decision records |
-| `.assistant/` | Decisions log and lessons learned |
-| `scripts/` | Documentation check |
-| `.githooks/` | Commit hooks, activated by `mise run setup` |
+| `scripts/` | Discord command registration, runner scaling watch |
+| `.github/` | Workflows, see [docs/ci.md](docs/ci.md) |
 | `.mise.toml`, `mise.lock` | Pinned tool versions |
 
 ## Troubleshooting
@@ -93,5 +99,5 @@ The full rules, including what an AI agent may do, are in [CLAUDE.md](CLAUDE.md)
   Ask the team before running `terraform force-unlock`.
 - **`Error 403` on the state bucket or the project**: your Google account does not have access, or
   `gcloud auth application-default login` was not done.
-- **A commit is refused**: read the message. The hook names the problem (commit message format,
-  documentation check, secret found). Do not bypass the hook.
+- **A pull request cannot be merged**: check that every commit is signed (**Verified** on GitHub),
+  that the `gitleaks` check is green and that a teammate approved it.
