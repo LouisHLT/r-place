@@ -21,8 +21,8 @@ echo 'eval "$(~/.local/bin/mise activate bash)"' >> ~/.bashrc
 mise run setup
 ```
 
-`mise run setup` installs the tools pinned in `.mise.toml` and sets `core.hooksPath` to
-`.githooks`. Open a new terminal after activating mise.
+`mise run setup` installs the tools pinned in `.mise.toml`. Open a new terminal after
+activating mise.
 
 If a tool is reported as `command not found`, mise is not activated: check that `~/.bashrc`
 contains the `mise activate` line. `mise exec -- <command>` runs a command with the pinned tools
@@ -33,13 +33,13 @@ without activation. Do not install the tools with `apt` or `snap`, which give ot
 | Tool | Version in `.mise.toml` | Required by the subject | Why it is here | Where it runs today | Decision |
 |---|---|---|---|---|---|
 | [mise](https://mise.jdx.dev/) | not pinned (install it yourself) | no | pins and installs every other tool | `mise run setup` | [ADR-0001](adr/0001-mise-for-local-tooling.md) |
-| [Terraform](https://developer.hashicorp.com/terraform) | 1.9 | yes (IaC for foundation and serverless) | provisions all GCP resources | `terraform fmt -check` in the pre-commit hook once `.tf` files exist | mandated by the subject |
-| [gcloud](https://cloud.google.com/sdk/docs) | latest (exact release in `mise.lock`) | yes (GCP is our provider) | GCP login, project selection, cluster credentials | manually | mandated by the provider choice (decisions log, 2026-10-22) |
+| [Terraform](https://developer.hashicorp.com/terraform) | 1.9 | yes (IaC for foundation and serverless) | provisions all GCP resources | the `terraform-ci`, `terraform-deploy` and `terraform-destroy` workflows ([ci.md](ci.md)); `infra/access` by hand | mandated by the subject |
+| [gcloud](https://cloud.google.com/sdk/docs) | latest (exact release in `mise.lock`) | yes (GCP is our provider) | GCP login, project selection, cluster credentials | manually | team choice (GCP is the provider) |
 | [kubectl](https://kubernetes.io/docs/reference/kubectl/) | 1.31 | yes (managed Kubernetes cluster) | inspect and debug the GKE cluster and runners | manually | mandated by the subject |
 | [Helm](https://helm.sh/docs/) | 3.16 | yes (runners deployed with Helm) | deploys the self-hosted runners and other charts | manually | mandated by the subject |
-| [Node](https://nodejs.org/) | 22 | no | runs `scripts/check-docs.mjs`, the documentation check | pre-commit hook, `mise run check`, docs-check workflow | decisions log, 2026-10-22 |
-| [tflint](https://github.com/terraform-linters/tflint) | 0.53 | no | catches Terraform mistakes that `validate` misses | the `terraform-ci` workflow and the pre-commit hook ([ci.md](ci.md)) | [ADR-0002](adr/0002-tflint-for-terraform-linting.md) |
-| [gitleaks](https://github.com/gitleaks/gitleaks) | 8.21 | no (the subject forbids committed secrets) | blocks secrets before they are committed | pre-commit hook | [ADR-0003](adr/0003-gitleaks-for-secret-scanning.md) |
+| [Node](https://nodejs.org/) | 22 | no | builds and tests the frontend, the functions and the scripts (`npm test`, `npm run build`) | `frontend-ci`, `functions-ci`, `frontend-deploy`, locally | team choice |
+| [tflint](https://github.com/terraform-linters/tflint) | 0.53 | no | catches Terraform mistakes that `validate` misses | the `terraform-ci` workflow ([ci.md](ci.md)) | [ADR-0002](adr/0002-tflint-for-terraform-linting.md) |
+| [gitleaks](https://github.com/gitleaks/gitleaks) | 8.21 | no (the subject forbids committed secrets) | finds secrets in the git history | the `secret-scan` workflow, required on `main` | [ADR-0003](adr/0003-gitleaks-for-secret-scanning.md) |
 
 The versions of the tools mandated by the subject are only starting points: the subject does not
 dictate a version, so any bump is a normal pull request.
@@ -52,7 +52,7 @@ changing `.mise.toml`, run `mise lock` and commit `mise.lock` with it.
 ## Commit and tag signing
 
 Every commit and tag in this repository must be cryptographically signed and show as **Verified**
-on GitHub (mandated by the subject §1.2 and C01 §3.2). Signatures using GPG or SSH keys are both
+on GitHub (mandated by the subject Â§1.2 and C01 Â§3.2). Signatures using GPG or SSH keys are both
 accepted.
 
 ### Option A: GPG key
@@ -120,15 +120,26 @@ Once pushed, check the commit on GitHub to verify that it carries the green **Ve
 
 ## Commit hooks
 
-`.githooks/pre-commit` runs, in order: the documentation check (`node scripts/check-docs.mjs`),
-`terraform fmt -check -recursive` and `tflint` on each stack when the repository has `.tf` files, and
-`gitleaks` on the staged changes. A missing `terraform` or `gitleaks` is skipped with a warning, so run
-`mise run setup` first. `.githooks/commit-msg` enforces Conventional Commits.
+The repository has no git hooks any more: `.githooks/`, `scripts/check-docs.mjs` and the
+`docs-check` workflow were removed in commit `01a662a`. If an older clone still has
+`core.hooksPath` set to `.githooks`, run `git config --unset core.hooksPath`. The checks run in CI
+instead ([ci.md](ci.md)); `mise run check` runs the unit tests (`npm test`). To run the other
+checks before pushing:
+
+```bash
+terraform -chdir=infra/<stack> fmt -check
+tflint --chdir=infra/<stack> --config="$PWD/.tflint.hcl"
+gitleaks detect --source . --redact
+```
 
 ## Checks
 
+The root `package.json` runs the application checks across the packages:
+
 ```bash
-mise run check    # documentation check
+npm test          # app/common, app/frontend, web-draw-proxy, auth-callback, draw-worker, scripts, load test
+npm run build     # app/common, app/frontend, web-draw-proxy, auth-callback, draw-worker
+npm run test:load # load test, dry run
 ```
 
 ## Unknown

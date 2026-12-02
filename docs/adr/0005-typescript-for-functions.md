@@ -37,3 +37,10 @@ then in a new ADR.
   chosen for the functions, and the lockfile regenerated; the build and test commands go into
   `CLAUDE.md` when the first function lands. Team familiarity with TypeScript was not checked and
   is an assumption.
+
+## Update 2026-11-30
+
+All functions run on `nodejs22`, matching `node = "22"` in `.mise.toml`. Ed25519 verification
+uses Node's built-in `crypto` (`app/functions/discord-proxy/src/signature.ts`), and PNG images are
+encoded with `node:zlib`, without an image library
+(`app/functions/draw-worker/src/snapshot-service.ts`).

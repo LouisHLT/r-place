@@ -29,3 +29,11 @@ Option 1: **Strict TypeScript + Vite + HTML5 Canvas 2D**.
 
 - Positive: 60 FPS smooth rendering across desktop and mobile; minimal memory footprint; sub-300ms builds; zero runtime dependencies; easy static hosting via Firebase Hosting / Cloud Storage CDN.
 - Negative / trade-offs accepted: Full overview (0.05x zoom) with hundreds of thousands of painted pixels requires limiting listener subscriptions to viewport center (ADR-0008) to prevent exceeding Firestore connection quotas.
+
+## Update 2026-11-30
+
+The decision stands (strict TypeScript, Vite, Canvas 2D, no UI framework). The implementation differs on three points:
+
+- The Firebase JS SDK (`firebase/app`, `firebase/firestore`, `firebase/auth`) is now the one runtime dependency, built as its own `firebase` chunk (`vite.config.ts`), so the bundle size and "zero runtime dependencies" figures above no longer hold.
+- The frontend does not import `@teampasx/common`: it keeps its own copy of the chunk math (`realtime/realtime-manager.ts`, 64×64 chunks, IDs `chunk_X_Y`).
+- It is hosted on Firebase Hosting only, deployed by each release (`frontend-deploy` workflow); see [frontend.md](../frontend.md).

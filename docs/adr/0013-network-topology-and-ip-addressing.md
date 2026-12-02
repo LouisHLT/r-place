@@ -64,3 +64,9 @@ Option 3. In both `teampasx-cloudnative-dev` and `teampasx-cloudnative-prd`:
   Subnet, and VPC).
 - Follow-up work: Issue #69 (Deploy GKE cluster) attaches node pools to the primary subnet and references
   `pods_range_name` and `services_range_name`.
+
+Update 2026-11-30: the secondary ranges are named `pods-range` and `services-range` in
+`infra/foundation/main.tf`, and the cluster (`infra/foundation/gke.tf`) references them by those
+names. The "/15 block" labels above are loose: a /15 covers only two /16s (`10.10`–`10.11`,
+`10.20`–`10.21`), so the services ranges `10.12.0.0/20` and `10.22.0.0/20` lie outside them. The
+ranges themselves do not overlap between dev and prd.

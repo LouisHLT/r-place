@@ -14,24 +14,28 @@ client --HTTPS + x-api-key--> API Gateway (canvas-gw) --ID token of api-gateway 
 
 | Resource | Name | Role |
 |---|---|---|
-| API Gateway | `canvas-api` / `canvas-gw` | The only public entry point. Refuses a request without a valid API key (401) or validates OAuth / draw routes. |
+| API Gateway | `canvas-api` / `canvas-gw` | The only public entry point. `/hello` needs a valid API key (401 without), `/draw` a valid Firebase ID token (401 without); `/auth/discord/callback` and `/discord/interactions` are checked by their function. |
 | Cloud Run function | `hello` (Node.js 22, TypeScript) | Returns proof that it read its secret; never returns the value. |
+| Cloud Run function | `discord-proxy` (Node.js 22, TypeScript) | Checks the Discord signature and publishes slash commands to Pub/Sub. |
 | Cloud Run function | `web-draw-proxy` (Node.js 22, TypeScript) | Validates pixel draw batches and publishes event envelopes to Pub/Sub (#76). |
 | Cloud Run function | `auth-callback` (Node.js 22, TypeScript) | Exchanges Discord OAuth2 code, discards access token, and mints session token (#79). |
 | Cloud Run function | `draw-worker` (Node.js 22, TypeScript) | Consumes Pub/Sub messages, updates Firestore chunks, enforces rate limits, handles admin commands and snapshots (#141, #147). |
 | Cloud Run function | `snapshot-notifier` (Node.js 22, TypeScript) | Triggered by each new snapshot object: signs a read URL valid 1 hour and edits the Discord answer of `/snapshot` (#169). |
 | Service account | `fn-hello` | Runtime identity of `hello`: writes logs, reads `hello-greeting`. Nothing else. |
+| Service account | `fn-discord-proxy` | Runtime identity of `discord-proxy`: reads `discord-public-key`, publishes to `pixel-draw-events`. |
 | Service account | `fn-web-draw-proxy` | Runtime identity of `web-draw-proxy`: publishes to `pixel-draw-events`. |
 | Service account | `fn-auth-callback` | Runtime identity of `auth-callback`: reads Discord OAuth secrets from Secret Manager. |
 | Service account | `fn-draw-worker` | Runtime identity of `draw-worker`: reads Pub/Sub messages, writes Firestore chunks, creates snapshot objects (`storage.objectCreator`, cannot read or sign them) (#136, #169). |
 | Service account | `fn-snapshot-notifier` | Runtime identity of `snapshot-notifier`: reads the snapshots (`storage.objectViewer` on the bucket), signs URLs with its own identity (`iam.serviceAccountTokenCreator` on itself), logs, traces. |
-| Service account | `api-gateway` | Identity of the gateway. The only principal with `run.invoker` on protected functions. |
+| Service account | `api-gateway` | Identity of the gateway. The only principal with `run.invoker` on the four functions behind it (`hello`, `discord-proxy`, `web-draw-proxy`, `auth-callback`). |
+| Service account | `pubsub-push` | Signs the OIDC token of the push subscriptions. The only principal with `run.invoker` on `draw-worker` and `snapshot-notifier`. |
 | Service account | `fn-build` | Builds the sources with Cloud Build, instead of the default compute account. Roles: log writer, Artifact Registry writer, Storage object viewer. |
 | Secret | `hello-greeting` | Created by Terraform, **value added by hand** (below). |
+| Secrets | `discord-client-secret`, `discord-public-key` | Created by Terraform, **values added by hand** in each project ([Configure an environment](#configure-an-environment-for-the-application-once-per-environment)). |
 | Bucket | `<project>-fn-sources` | Private bucket of the zipped sources. |
 | Bucket | `<project>-canvas-snapshots` | Private bucket for timestamped canvas snapshots, accessed strictly via signed URLs (#135). |
 | Pub/Sub Topic | `pixel-draw-events` | Message broker topic for asynchronous pixel draws and commands (#137). |
-| Pub/Sub Subscription | `draw-worker-sub` | Push subscription invoking `draw-worker` with exponential retry backoff and DLQ (#137). |
+| Pub/Sub Subscription | `draw-worker-sub` | Push subscription invoking `draw-worker` with an OIDC token of `pubsub-push`; retry backoff 10 s to 600 s, 5 attempts then `pixel-draw-events-dlq`, kept 7 days in `pixel-draw-events-dlq-inspection` (#137). |
 | Bucket notification | snapshots bucket -> `snapshot-ready` | `OBJECT_FINALIZE` of `snapshots/*`, JSON payload (the object with its custom metadata), published by the Cloud Storage service agent (#169). |
 | Pub/Sub Topic | `snapshot-ready` (+ `snapshot-ready-dlq`) | ObjectCreated events of the snapshots; 5 attempts then the dead-letter topic, kept 7 days in `snapshot-ready-dlq-inspection`. |
 | Pub/Sub Subscription | `snapshot-notifier-sub` | Push subscription invoking `snapshot-notifier` with an OIDC token of `pubsub-push`. |
@@ -42,9 +46,11 @@ Every identity is explicit: the function runtime, the build and the gateway each
 account in the code, and nothing uses the default compute account (which has Editor on the
 project). A new function gets its own account and its own secret binding, as `hello` does.
 
-The function's ingress is `ALLOW_ALL` because API Gateway does not run in the VPC; it is protected
-by IAM: a call that does not carry an ID token of the `api-gateway` account gets 403.
-In addition, the Google-managed API Gateway Service Agent (`service-<PROJECT_NUMBER>@gcp-sa-apigateway.iam.gserviceaccount.com`)
+The ingress of the functions behind the gateway is `ALLOW_ALL` because API Gateway does not run in
+the VPC; they are protected by IAM: a call that does not carry an ID token of the `api-gateway`
+account gets 403. `draw-worker` and `snapshot-notifier` are `ALLOW_INTERNAL_ONLY`.
+In addition, the Google-managed API Gateway Service Agent (`service-<PROJECT_NUMBER>@gcp-sa-apigateway.iam.gserviceaccount.com`,
+an email Terraform builds from the project number because the provider returns none, #187)
 holds `roles/iam.serviceAccountTokenCreator` on `api-gateway` ([Issue #132](https://github.com/R-PalaceOnDanse/Cloud-Native-DevOps/issues/132)),
 and the OpenAPI template explicitly declares `jwt_audience: ${service_url}` under each backend path
 ([Issue #133](https://github.com/R-PalaceOnDanse/Cloud-Native-DevOps/issues/133)) to ensure exact OIDC audience match and prevent HTTP 401 token rejections.
@@ -107,8 +113,8 @@ jsonPayload.correlation_id="THE-CORRELATION-ID"
 ```
 
 Add `severity>=ERROR` to keep only the failures. Save the query in Logs Explorer to reuse it. The
-same field will be carried by the proxy and the workers, so one query will follow a request through
-all of them.
+proxies and the workers log the same ID under `correlationId` (not `correlation_id`): query
+`jsonPayload.correlationId="THE-CORRELATION-ID"` to follow a draw or a command through all of them.
 
 ## Deployment
 
@@ -190,7 +196,7 @@ What remains, on purpose, and costs nothing:
 
 | Component | Role | Identity and access |
 |---|---|---|
-| `discord-proxy` | `/discord/interactions`: checks the Ed25519 signature, answers PING; for a slash command publishes `pixel.draw` (/draw) or `discord.command` (the others) and answers a deferred response (type 5), which the worker edits | `fn-discord-proxy`, reads `discord-public-key`, publisher on `pixel-draw-events` only |
+| `discord-proxy` | `/discord/interactions`: checks the Ed25519 signature, answers PING; refuses a command outside `DISCORD_ALLOWED_CHANNEL_IDS` with an ephemeral message (#184); otherwise publishes `pixel.draw` (/draw) or `discord.command` (the others) and answers a deferred response (type 5), which the worker edits | `fn-discord-proxy`, reads `discord-public-key`, publisher on `pixel-draw-events` only |
 | `web-draw-proxy` | `/draw`: validates a pixel batch, publishes `pixel.draw` | `fn-web-draw-proxy`, publisher on `pixel-draw-events` only |
 | `auth-callback` | `/auth/discord/callback`: Discord OAuth2 code exchange, mints a Firebase custom token for `discord:<id>` | `fn-auth-callback`, reads `discord-client-secret`, signs with its own identity |
 | `pixel-draw-events` | Topic; push subscription to the worker with an OIDC token of `pubsub-push`, 5 attempts then `pixel-draw-events-dlq` (kept 7 days in `pixel-draw-events-dlq-inspection`) | |
@@ -198,7 +204,12 @@ What remains, on purpose, and costs nothing:
 | `snapshot-ready` | Topic fed by the notification of the snapshots bucket (`OBJECT_FINALIZE`, `snapshots/*`); push subscription to the notifier with an OIDC token of `pubsub-push`, 5 attempts then `snapshot-ready-dlq` | Publisher: the Cloud Storage service agent only |
 | `snapshot-notifier` | Signs a V4 read URL valid 1 hour for the new object and edits the original `/snapshot` answer. Ingress internal only | `fn-snapshot-notifier`: reads the snapshot bucket, signs with its own identity |
 
-`/snapshot` is event-driven (C07 §2): nothing calls the notifier, the bucket event does.
+The worker answers 200 to a business rejection (paused, rate limited, unauthorized, invalid pixel)
+so it is not retried, and 500 to a transient failure. Pub/Sub push retries any non-2xx answer, so a
+400 (unparseable message) is retried too, then dead-lettered.
+
+`/snapshot` is open to every user (#190) and event-driven (C07 §2, #178): nothing calls the
+notifier, the bucket event does.
 
 ```
 /snapshot -> discord-proxy (deferred answer) -> pixel-draw-events -> draw-worker
@@ -215,28 +226,32 @@ object has no interaction metadata (an object uploaded by hand) or when Discord 
 Discord 429/5xx or unreachable) so that Pub/Sub retries. The worker edits the answer before the
 upload, so its "being prepared" message can never overwrite the link.
 
-Data in Firestore (the frontend listens to `chunks/*` and `config/system`; clients can read, never write):
+Data in Firestore (the frontend listens to `chunks/*` and `config/system`; signed-in clients can read them, nobody can write from a client; the rules are
+in `infra/serverless/firestore.rules`):
 
 - `chunks/chunk_X_Y`: 64×64 tile, `pixels["lx,ly"] = {color, author, timestamp}`. Each tile is written
   in one transaction that also reads the epoch: concurrent writes retry instead of losing a pixel,
   a redelivered event is skipped (`processedEvents`), and a write racing `/admin clear` cannot bring
   old pixels back.
-- `config/system`: `paused`, `epoch`, `lastClearedAt`, `admins` (extra admin Discord IDs).
+- `config/system`: `paused`, `epoch`, `lastClearedAt`, `admins` (extra admin Discord IDs, on top of
+  `ADMIN_USER_IDS` and `ADMIN_ROLE_ID`, set from `admin_user_ids` and `admin_role_id`).
 - `ratelimits/{discordId}`: token bucket, 20 pixels per minute, `overrideLimit` set by `/admin ratelimit`.
 
-Web login (ADR-0009): Discord OAuth2 → `auth-callback` → custom token → the browser signs in to
+Drawing on the web requires a Discord login. Web login (ADR-0009): Discord OAuth2 → `auth-callback` → custom token → the browser signs in to
 Firebase → its ID token is checked by the Firestore rules, and by **API Gateway** on `/draw`, which
 then forwards the verified identity to the function (`X-Apigateway-Api-Userinfo`). Nothing else can
 call the function, so the identity cannot be forged.
 
 ## Configure an environment for the application (once per environment)
 
-1. Discord developer portal, the application of the environment:
-   - OAuth2 → Redirects: add the `frontend_origin` output (by default `https://<project>.web.app`).
-   - General → Interactions endpoint URL: `<gateway_url>/discord/interactions`.
+1. Discord developer portal, the one application shared by dev and prd:
+   - OAuth2 → Redirects: add the `frontend_origin` output of the environment (by default
+     `https://<project>.web.app`); both environments' origins stay listed.
+   - General → Interactions endpoint URL: `<gateway_url>/discord/interactions`, only for the
+     environment the bot should answer in (see below).
 2. `infra/serverless/<env>.tfvars`: `discord_client_id` (the application ID, public) and
    `admin_user_ids` (Discord IDs of the admins), then a release.
-3. Secret values, never in Terraform:
+3. Secret values, never in Terraform, set by hand in each project:
    ```bash
    printf '%s' "<client secret>" | gcloud secrets versions add discord-client-secret --data-file=- --project=<project>
    printf '%s' "<public key>"    | gcloud secrets versions add discord-public-key   --data-file=- --project=<project>
@@ -285,7 +300,7 @@ after a release (see "Configure an environment" above).
 
 ## Discord Slash Commands Registration (Issue #49)
 
-All mandatory bot commands (`/draw`, `/get`, `/snapshot`, `/admin pause`, `/admin resume`, `/admin clear`, `/admin ratelimit`) are registered idempotently using Discord REST API v10 bulk overwrite endpoint (`PUT /applications/{app_id}/commands`).
+All mandatory bot commands (`/draw`, `/get`, `/snapshot`, `/admin pause`, `/admin resume`, `/admin clear`, `/admin ratelimit`) are registered idempotently using Discord REST API v10 bulk overwrite endpoint (`PUT /applications/{app_id}/commands`, or `PUT /applications/{app_id}/guilds/{guild_id}/commands` with a guild ID).
 
 ### Local Execution & Dry-Run
 
@@ -306,6 +321,8 @@ node scripts/register-discord-commands.mjs \
 ### CI/CD Pipeline
 
 The workflow `.github/workflows/register-discord-commands.yml` executes:
-1. Automatic validation and unit testing on pull requests targeting `scripts/register-discord-commands.*`.
-2. Manual idempotent deployment via `workflow_dispatch` with target environment (`dev` or `prd`) and optional instant guild scoping.
+1. Unit tests and a dry run on pull requests that touch `scripts/register-discord-commands.*` or the workflow.
+2. Manual idempotent registration via `workflow_dispatch`, with optional instant guild scoping and a dry-run switch. The
+   `environment` input (`dev` or `prd`) does not change the credentials: the repository secrets
+   `DISCORD_APPLICATION_ID` and `DISCORD_BOT_TOKEN` name the one application shared by both.
 

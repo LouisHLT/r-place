@@ -11,7 +11,7 @@ Under load, the system relies on an asynchronous event-driven pipeline:
 [Load Generator / Brush]
            │
            ▼
-    [API Gateway] ──(403 if unauthenticated)
+    [API Gateway] ──(401 without a valid Firebase ID token)
            │
            ▼
   [Web Draw Proxy] ──(Validation & Immediate 202 Accepted)
@@ -22,7 +22,8 @@ Under load, the system relies on an asynchronous event-driven pipeline:
      ┌─────┴────────────────┐
      ▼                      ▼
 [Draw Worker]       [Dead-Letter Queue]
-  (Autoscales)        (0 messages in healthy state)
+  (Autoscales,        (0 messages in healthy state)
+   rate limit)
      │
      ▼
 [Firestore Chunks] ──(LWW & Batched Deltas)
@@ -40,7 +41,9 @@ The load test proves three critical scalability guarantees:
 
 ## 2. Load Testing Tooling: `tests/load/burst-load.mjs`
 
-The load generator is a native, zero-dependency Node.js tool located at [tests/load/burst-load.mjs](file:///c:/Users/Quadu/Desktop/boulot/cloud&Serverless/tests/load/burst-load.mjs).
+The load generator is a native, zero-dependency Node.js tool located at [tests/load/burst-load.mjs](../tests/load/burst-load.mjs). It is run by hand; no workflow runs it. Its 9 unit tests ([tests/load/burst-load.test.mjs](../tests/load/burst-load.test.mjs)) run with the root `npm test`, which no CI workflow calls today.
+
+Each request is `POST {"pixels": [...]}` with an `X-Correlation-Id` header (`trace-load-<time>-<id>`) and, with `--token`, `Authorization: Bearer <token>`. Any answer other than 202 counts as failed, and a live run exits with code 1 if any request failed.
 
 ### Command-Line Arguments
 
@@ -52,7 +55,7 @@ The load generator is a native, zero-dependency Node.js tool located at [tests/l
 | `-d`, `--duration` | `undefined` | Optional test duration limit in seconds |
 | `-b`, `--burst-size` | `9` (3×3 brush) | Number of pixels per request payload (clamped to 1–20) |
 | `--delay` | `20` ms | Delay between consecutive requests per worker stream |
-| `--token` | `undefined` | Bearer token for authenticated gateway testing |
+| `--token` | `undefined` | Firebase ID token of a Discord-linked user, sent as a Bearer token (the gateway requires it on `/draw`) |
 | `--dry-run` | `false` | Runs locally with simulated network latency and mock responses |
 | `-o`, `--output` | `tests/load/load-report.json` | Path to export detailed metrics JSON summary |
 
@@ -60,20 +63,14 @@ The load generator is a native, zero-dependency Node.js tool located at [tests/l
 
 ## 3. How to Run the Load Test
 
-### Scenario A: Local Dry-Run / CI Verification
-Run without external cloud resources to verify concurrency scheduling and report generation:
+### Scenario A: Local Dry-Run
+Run without external cloud resources to verify concurrency scheduling and report generation (`npm run test:load` runs the same with `-c 5 -n 25 -b 9`):
 ```bash
 node tests/load/burst-load.mjs --dry-run -c 10 -n 100 -b 9
 ```
 
-### Scenario B: Local Full Pipeline (with local emulator or proxy)
-```bash
-# In terminal 1: run local proxy/worker
-npm start --prefix app/functions/web-draw-proxy
-
-# In terminal 2: run burst test
-node tests/load/burst-load.mjs --url http://localhost:8080/api/draw -c 10 -n 200 -b 9
-```
+### Scenario B: Local proxy
+A local `web-draw-proxy` (`npm start --prefix app/functions/web-draw-proxy`, port 8080) has no gateway in front of it, so it gets no `X-Apigateway-Api-Userinfo` header and answers 401 to every request. A local run only exercises the rejection path; use Scenario A or C.
 
 ### Scenario C: Cloud Target (GCP Dev or Prd Gateway)
 ```bash
@@ -88,8 +85,10 @@ node ../../tests/load/burst-load.mjs \
   -c 20 \
   -n 500 \
   -b 9 \
-  --output tests/load/cloud-burst-report.json
+  --output ../../tests/load/cloud-burst-report.json
 ```
+
+All requests share one token, so one user. The proxy answers 202 to all of them, but the worker applies the per-user rate limit (20 pixels per minute by default) and drops the rest with a `Draw rejected: rate limit` warning. The scaling shows on the dashboards either way; to have the pixels drawn, raise that user's limit first with `/admin ratelimit`.
 
 ---
 
@@ -114,9 +113,15 @@ The Grafana dashboard **Functions and gateway** shows the same scaling, one line
 
 ### 2. Cluster & Runners Dashboards
 The Cloud Monitoring dashboard of [infra/foundation/monitoring.tf](../infra/foundation/monitoring.tf) and the Grafana
-dashboard [infra/foundation/dashboards/cluster.json](../infra/foundation/dashboards/cluster.json) (ADR-0021):
-- **Node Count**: Verify the cluster node pool scales up if running concurrent CI runner jobs.
-- **ARC Runner Pods**: Verify runner pods scale up dynamically from 0 to target under CI load.
+dashboard [infra/foundation/dashboards/cluster.json](../infra/foundation/dashboards/cluster.json) (ADR-0021).
+The burst above does not touch the cluster. To load the runners, start the
+[runner-load-test](../.github/workflows/runner-load-test.yml) workflow by hand (number of jobs, minutes per job,
+scale set `arc-dev` or `arc-prd`) and record the nodes and pods with
+[scripts/watch-runner-scaling.sh](../scripts/watch-runner-scaling.sh) `[interval-seconds] [output-file]`:
+- **Nodes by pool**: `runner-pool` grows from 0 up to `runner_node_max_count` (2), then shrinks back to 0.
+- **Runner jobs / Runners** (Grafana): at most `maxRunners` runners run at once. It is set from `runner_max_count`
+  (2, in `infra/foundation/<env>.tfvars`) in [helm-arc.tf](../infra/foundation/helm-arc.tf), not in the values file;
+  extra jobs wait in the queue.
 
 ---
 
@@ -163,13 +168,16 @@ Throughput (Pixels):  773.19 pixels/s
 - [x] **Zero DLQ**: No messages routed to `pixel-draw-events-dlq`.
 - [x] **No Ghost Pixels**: Firestore chunk documents contain valid pixel arrays, and all connected web frontends update via `onSnapshot` without requiring a browser refresh.
 
+The sample report above is illustrative. The `Rate Limited (429)` line counts 429 answers, which this pipeline never returns (see below), so it stays at 0.
+
 ---
 
 ## 6. Failure Modes & Remediation
 
 | Symptom | Probable Cause | Action / Runbook |
 |---|---|---|
-| **HTTP 429 Too Many Requests** | Token bucket exhausted for single user | Expected behavior if 1 user exceeds 20 tokens. Spread traffic across synthetic user tokens or increase limit via `/admin ratelimit`. |
-| **HTTP 403 Forbidden** | Missing or expired OAuth Bearer token | Refresh authentication via Discord login or provide valid service token in `--token`. |
-| **Pub/Sub backlog not draining** | Worker concurrency saturated or worker crash | Check Cloud Logging with query: `resource.type="cloud_run_revision" textPayload:"error"` to inspect worker stack trace. |
+| **All 202, but few pixels drawn** | Per-user token bucket exhausted (20 pixels per minute by default). The proxy does not check it; the worker drops the draw and answers 200 to Pub/Sub, so nothing is retried | Expected with one token. Raise the limit with `/admin ratelimit`, or use several user tokens. Look for `Draw rejected: rate limit` warnings of `draw-worker`. |
+| **HTTP 401 Unauthorized** | Missing, invalid or expired Firebase ID token (gateway), or a user that is not a Discord account (proxy) | Sign in again through Discord login and pass the new ID token in `--token`. |
+| **HTTP 400 Bad Request** | Invalid pixel batch (coordinates 0–9999, `#rrggbb` color, 1–100 pixels) | The tool keeps `-b` within 1–20, but with `-c` above 99 its generated x coordinates go past 9999. Keep `-c` below 100. |
+| **Pub/Sub backlog not draining** | Worker errors (500, retried) or scaling limit reached | Check Cloud Logging with `resource.labels.service_name="draw-worker" severity>=ERROR`. |
 | **Messages appearing in DLQ** | Event schema mismatch or repeated worker failure (> 5 retries) | Inspect DLQ subscription. Use correlation ID from load report to find failed message trace in Cloud Logging. |

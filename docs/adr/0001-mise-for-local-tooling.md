@@ -35,3 +35,8 @@ no-secrets rule.
   (`mise lock`) whenever `.mise.toml` changes.
 - Follow-up work or new ADRs triggered: the function runtime (language) is a separate decision;
   CI will use `jdx/mise-action` when the first pipeline is written.
+
+Update 2026-11-30: the pre-commit hooks were removed (commit `01a662a`); the formatting and
+secret checks run in CI (`terraform-ci`, `secret-scan`). The workflows do not use
+`jdx/mise-action`: they pin the same versions as `mise.lock` themselves (Terraform 1.9.8, tflint
+0.53.0, gitleaks 8.21.4, Node 22). See [ci.md](../ci.md).

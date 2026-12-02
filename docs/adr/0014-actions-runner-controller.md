@@ -15,7 +15,7 @@ scale through node autoscaling. This records a choice already made in `infra/fou
 1. **Actions Runner Controller, runner scale sets** — the chart GitHub maintains. Runners are
    ephemeral, created when a job waits and removed after it.
 2. **A community controller** — the older ARC variants and others. Less tied to GitHub, but they
-   are not the supported path and are harder to justify.he scaling under
+   are not the supported path and are harder to justify.
 3. **Plain runner deployments** — simple at first, but we would write the scaling ourselves.
 
 ## Decision
@@ -39,4 +39,11 @@ an idle pool shrinks to zero. The system pool stays at one small node.
   taken back while a job runs.
 - The GitHub token is not in Terraform: it comes from Secret Manager through External Secrets
   Operator ([ADR-0016](0016-external-secrets-operator.md)).
-- the scaling under load can be observed with the `runner-load-test` workflow
+- The scaling under load can be observed with the `runner-load-test` workflow
+  (`.github/workflows/runner-load-test.yml`), while `scripts/watch-runner-scaling.sh` records the
+  runner nodes and pods.
+
+Update 2026-11-30: the system pool is now one `e2-medium` node (the `e2-small` was full,
+[ADR-0021](0021-prometheus-and-grafana-for-monitoring.md)). The caps are variables:
+`runner_max_count` (runners) and `runner_node_max_count` (nodes), both 2 in each environment
+([infra.md](../infra.md#cost-safeguards)).

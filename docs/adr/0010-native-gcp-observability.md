@@ -40,3 +40,7 @@ the first notification channel; a Discord channel through a Pub/Sub-triggered fu
   Monitoring, and whether the load test fits within the free quotas.
 - Follow-up work: the correlation ID name and format become part of the events documentation
   (`docs/events.md`) when the first event exists.
+
+Update 2026-11-30: no OpenTelemetry SDK was added. Each function writes one span per request
+directly to the Cloud Trace API, and the correlation ID is named `correlationId` in the message
+attributes and the logs. See [observability.md](../observability.md) and [logging.md](../logging.md).

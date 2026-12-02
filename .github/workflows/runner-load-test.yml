@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       jobs:
-        description: Number of jobs started at the same time. Above 2 (maxRunners in values/runners-<env>.yaml), the extra jobs wait in the queue, which shows the ceiling.
+        description: Number of jobs started at the same time. Above 2 (maxRunners, set from runner_max_count in infra/foundation/helm-arc.tf), the extra jobs wait in the queue, which shows the ceiling.
         required: true
         default: '3'
         type: choice

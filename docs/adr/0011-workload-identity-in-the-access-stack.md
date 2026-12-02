@@ -54,3 +54,10 @@ Option 3, in every project (dev and prd).
   that use a GitHub environment.
 - Follow-up work: the pipelines of issues #31 to #33 use the three outputs; the human access of
   issue #28 is added to this stack; `docs/infra.md` describes the stack.
+
+Update 2026-11-30: the roles grew past the list above. `github-plan` also has Service Usage
+Consumer, API Keys Viewer and a custom `helmStateReader` role (Viewer alone was not enough).
+`github-apply` gained the roles of the serverless stack (Pub/Sub, Datastore, Firebase Rules,
+Firebase, Identity Platform, Artifact Registry) and Service Management Admin (#188); it has no
+project-wide Service Account Token Creator. The current list is in `infra/access/main.tf` and
+[infra.md](../infra.md#github-actions-authentication).

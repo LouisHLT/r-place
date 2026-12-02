@@ -57,3 +57,17 @@ no longer checks admin rights for `/snapshot`, and the command is registered wit
 `default_member_permissions`. The authorization described above is unchanged for `/admin *`. A
 snapshot costs one small object in the private bucket (deleted after 30 days) and a 1 hour signed
 URL; the volume is bounded by the worker's `max_instance_count` and buffered by Pub/Sub.
+
+## Update 2026-11-30: how the check is implemented
+
+The decision stands; the details differ from the text above
+(`app/functions/draw-worker/src/admin-auth.ts`, `index.ts`):
+
+- The Firestore allow-list is the `admins` array of `config/system`, not a `config/admins`
+  document with `userIds`.
+- `ADMIN_USER_IDS` and `ADMIN_ROLE_ID` are set by Terraform from `admin_user_ids` and
+  `admin_role_id` (`infra/serverless/<env>.tfvars`).
+- There is no in-memory cache: the worker reads `config/system` for each command.
+- A refused command edits the deferred answer with `⛔ This command is reserved to administrators.`;
+  the deferred answer is not ephemeral, so the refusal is visible in the channel. The worker answers
+  200 so Pub/Sub does not retry it.

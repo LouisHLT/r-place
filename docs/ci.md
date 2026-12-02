@@ -6,23 +6,23 @@ elsewhere. Read by anyone who changes `infra/` or starts a release.
 
 The choices are in [ADR-0012](adr/0012-terraform-pipelines.md); the identities are in
 [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and
-[infra.md](infra.md#github-actions-authentication). The documentation check is described in
-[development.md](development.md).
+[infra.md](infra.md#github-actions-authentication).
 
 ## The workflows
 
 | Workflow | Starts when | Identity | What it does |
 |---|---|---|---|
-| `terraform-ci` | a pull request changes `infra/**`, `app/functions/**`, `.tflint.hcl` or one of these workflows | `github-plan`, read-only, **no** GitHub environment | For each stack (`foundation`, `access`, `serverless`): `fmt -check`, `validate`, `tflint`; then `plan` in dev and in prd |
-| `terraform-deploy` | a tag `vMAJOR.MINOR.PATCH` is pushed | `github-apply` | Checks the tag is on `main`, applies `foundation` then `serverless` and deploys the frontend to **dev**, then does the same in **prd** |
+| `terraform-ci` | a pull request changes `infra/**`, `app/functions/**`, `.tflint.hcl`, the `terraform-init` action or this workflow | `github-plan`, read-only, **no** GitHub environment | For each stack (`foundation`, `access`, `serverless`): `fmt -check`, `validate`, `tflint`; then `plan` in dev and in prd |
+| `terraform-deploy` | a tag `vMAJOR.MINOR.PATCH` is pushed | `github-apply` | Checks the tag is on `main`, applies `foundation` then `serverless` and deploys the frontend to **dev**, then, after a reviewer approves, does the same in **prd** |
 | `terraform-destroy` | started by hand (*Run workflow*) | `github-apply` | Destroys `serverless` then `foundation` of one environment, after a confirmation |
 | `terraform-run` | called by the two above | `github-apply` | Plans, then applies the saved plan, for the stack it is given. Not started by hand |
-| `frontend-deploy` | called by `terraform-deploy` | `github-apply` | Reads `frontend_build_env` from the serverless state, builds `app/frontend` and deploys it to Firebase Hosting with a pinned `firebase-tools`. Not started by hand ([frontend.md](frontend.md#9-build-and-deployment-issue-168)) |
+| `frontend-deploy` | called by `terraform-deploy` | `github-plan` to read the outputs, `github-apply` to deploy | Reads `frontend_build_env` from the serverless state, builds `app/frontend` and deploys it to Firebase Hosting with a pinned `firebase-tools`. Not started by hand ([frontend.md](frontend.md#9-build-and-deployment-issue-168)) |
 | `frontend-ci` | a pull request changes `app/frontend/**` or a frontend workflow | none (no cloud access) | `npm ci`, `npm test`, `npm run build` |
-| `functions-ci` | a pull request changes `app/functions/**` | none (no cloud access) | `npm ci` and `npm run build` (strict TypeScript) for each function |
+| `functions-ci` | a pull request changes `app/functions/**` or this workflow | none (no cloud access) | `npm ci`, `npm run build` (strict TypeScript) and the tests if the function has any, for each function |
 | `auth-check` | a pull request changes `infra/access/**` or this workflow, or by hand | both | Proves the keyless authentication behaves as designed (see below) |
-| `secret-scan` | a pull request, or a push to `main` | none (no cloud access) | gitleaks on the whole history, same version as `mise.lock` ([ADR-0015](adr/0015-secrets-in-secret-manager.md)) |
-| `docs-check` | see [development.md](development.md) | none | Documentation check |
+| `secret-scan` | a pull request, or a push to `main` | none (no cloud access) | gitleaks on the whole history, same version as `mise.lock` ([ADR-0015](adr/0015-secrets-in-secret-manager.md)). Its `gitleaks` job is the required check of the `main` ruleset |
+| `register-discord-commands` | a pull request changes `scripts/register-discord-commands.*` or this workflow, or by hand | none (Discord repository secrets) | Unit tests and a dry run; registers the slash commands when started by hand ([serverless.md](serverless.md#discord-slash-commands-registration-issue-49)) |
+| `runner-load-test` | started by hand | none (no cloud access) | Starts a burst of jobs on `arc-dev` or `arc-prd` to show the runner pool scaling (issue #75) |
 
 One composite action, `.github/actions/terraform-init`, installs Terraform, authenticates and runs
 `terraform init` for one stack and one environment, so the Terraform workflows cannot drift apart.
@@ -61,10 +61,11 @@ or from Google (see *When something fails*).
 ## A pull request on the infrastructure
 
 1. Open the pull request. `terraform-ci` runs by itself.
-2. `static` must pass for both stacks: formatting, validation and tflint.
+2. `static` must pass for each of the three stacks: formatting, validation and tflint.
 3. `plan` runs for each stack in each environment. Open the run, then **Summary**: the text of each
    plan is there. Read it: it is what a release would change. A plan that wants to *destroy* or
-   *replace* something is the thing to question in the review.
+   *replace* something is the thing to question in the review. Known open item: `plan (serverless,
+   dev)` fails with a 403 because `github-plan` lacks `roles/firebaserules.viewer`.
 4. The plan does not lock the state, so two pull requests can plan together. It can show a change
    that another merged pull request already made; re-run it after merging `main`.
 
@@ -91,12 +92,17 @@ git push origin v0.1.0
 `terraform-deploy` then runs, one release at a time and never cancelled halfway:
 
 1. `check-tag` refuses a tag whose commit is not on `main`.
-2. `dev` plans, then applies **that saved plan** to dev, `foundation` then `serverless`. The jobs are
-   in the GitHub environment `dev`, which is what allows them to use the `github-apply` account of dev.
+2. `foundation-dev`, then `serverless-dev`, each plan and apply **that saved plan** to dev. The jobs
+   are in the GitHub environment `dev`, which is what allows them to use the `github-apply` account
+   of dev.
 3. `frontend-dev` builds the frontend with the outputs of the serverless stack just applied and
    deploys it to the default Firebase Hosting site of dev (`https://<project>.web.app`).
-4. `prd` starts only if all of `dev` succeeded, frontend included, and does the same in the
-   environment `prd`: `foundation-prd`, `serverless-prd`, then `frontend-prd`.
+4. The prd jobs start only if all of dev succeeded, frontend included, and do the same in the
+   environment `prd`: `foundation-prd`, `serverless-prd`, then `frontend-prd`. The environment `prd`
+   requires a reviewer, so they wait until a team member approves them in *Review deployments*.
+
+Every job that declares `environment:` creates a GitHub *deployment* for that environment, so one
+release shows several deployments of `dev` and of `prd`.
 
 Version numbers follow semantic versioning; a tag is never moved. To repeat a release that failed
 halfway, use **Re-run failed jobs** on the run: it replays the same tag. To release a fix, merge it
@@ -117,7 +123,7 @@ gh workflow run terraform-destroy.yml --ref main -f environment=dev -f confirm=d
 
 The environment is a choice between `dev` and `prd`, and `confirm` must repeat it exactly. The
 workflow refuses to run from another branch. It plans the destruction, shows it in the summary, and
-destroys `serverless`, then `foundation`. The `access` stack, the state buckets and the projects
+destroys `serverless`, then `foundation`. For prd, each job also waits for a reviewer's approval. The `access` stack, the state buckets and the projects
 stay, so the pipeline can rebuild: push a new release tag (or use *Re-run all jobs* on the last
 successful release) to recreate both. After a destroy nothing of them remains, so nothing of
 them is billed.
@@ -144,7 +150,7 @@ looked at that step alone would pass whatever the rules are.
 
 ## Where the jobs run
 
-The checks (`terraform-ci`, `functions-ci`, `secret-scan`) run on the label held by the repository
+The checks (`terraform-ci`, `frontend-ci`, `functions-ci`, `secret-scan`) run on the label held by the repository
 variable `RUNNER_LABEL`, and on GitHub's `ubuntu-latest` when it is not set. The runners in the
 clusters are `arc-dev` and `arc-prd` ([infra.md](infra.md#2-runner-node-pool-runner-pool)). Changing
 it needs no commit:
@@ -156,8 +162,8 @@ gh variable delete RUNNER_LABEL               # back to GitHub's runners
 
 A run reads the variable when it starts, so a run already queued keeps its label.
 
-`terraform-deploy`, `terraform-destroy`, `terraform-run` and `auth-check` never follow it: they stay
-on `ubuntu-latest`. The destroy deletes the cluster that would be running it, and a deploy must work
+`terraform-deploy`, `terraform-destroy`, `terraform-run`, `frontend-deploy` and `auth-check` never
+follow it: they stay on `ubuntu-latest`. The destroy deletes the cluster that would be running it, and a deploy must work
 when the cluster is missing or broken.
 
 What to know before setting it:
@@ -169,19 +175,22 @@ What to know before setting it:
 - The runner image is bare: a step that needs a tool the image lacks fails. Fix the step or the
   image, or delete the variable.
 
-## Limits of the free GitHub plan
+## Repository protections
 
-The repository is private and belongs to an organization on the free plan, where an environment
-cannot require a reviewer or restrict branches, and `main` cannot be protected (issue #25). What
-replaces them:
+The repository is public, in an organization on the free plan
+([ADR-0022](adr/0022-public-repository.md)), so environment reviewers and rulesets are available:
 
+- the ruleset `protect-main` on `main` requires a pull request with one approving review, signed
+  commits and the `gitleaks` check, and forbids force pushes and deletion;
+- the environment `prd` requires one of the three team members to approve each deployment; `dev`
+  has no protection rule;
 - a release needs a tag on a commit of `main`, and prd waits for dev;
 - a destroy needs a typed confirmation and runs from `main` only;
 - the apply accounts are tied to the environment of the same name, so a job outside an environment
   cannot use them (proved by `auth-check`).
 
-Anyone who can push a tag or start a workflow can still deploy. That is accepted for a team of
-three, and written down here so that it is not a surprise.
+The environments have no branch restriction: anyone who can push a tag or start a workflow can
+deploy to dev, and prd still needs a reviewer.
 
 ## When something fails
 
@@ -201,5 +210,5 @@ three, and written down here so that it is not a surprise.
 For another repository or other projects: create the projects and the state buckets
 ([infra.md](infra.md#create-a-state-bucket)); put the real values in `infra/*/<env>.tfvars` and
 `backends/<env>.hcl`; apply `infra/access` by hand in each project; create the GitHub environments
-`dev` and `prd`; set the six repository variables from the access outputs; open a pull request to
+`dev` and `prd` (with required reviewers on `prd`); set the six repository variables from the access outputs; open a pull request to
 see `terraform-ci` plan, run `auth-check`, then push a first tag.

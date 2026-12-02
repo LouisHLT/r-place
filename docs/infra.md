@@ -24,7 +24,7 @@ infra/<stack>/
   backend.tf          empty GCS backend, filled at init time
   backends/<env>.hcl  state bucket and prefix of an environment
   <env>.tfvars        project, region and other values of an environment
-  main.tf             the resources
+  *.tf                the resources (main.tf, or one file per topic as in serverless)
   variables.tf        inputs, with validation
   outputs.tf          values other code needs
   providers.tf        Terraform and provider version constraints
@@ -42,7 +42,7 @@ descriptions live in [environments.md](environments.md).
 - **One region: `europe-west1` (Belgium)** for every regional resource, in both environments. It is
   one of the regions where API Gateway can be created ([ADR-0006](adr/0006-api-gateway-cloud-run-functions-pubsub.md)).
   `europe-west9` is not supported by API Gateway.
-- **State** lives in a GCS bucket per environment, one prefix per stack (`foundation` here). The
+- **State** lives in a GCS bucket per environment, one prefix per stack (`access`, `foundation`, `serverless`). The
   state buckets were created by hand before the first `terraform init`, as they cannot be created
   by the code that stores its state in them (see [Create a state bucket](#create-a-state-bucket)).
   The two existing buckets are in `europe-west9`, with uniform bucket-level access and public
@@ -52,8 +52,8 @@ descriptions live in [environments.md](environments.md).
 - **Networks do not overlap**: dev uses `10.10.0.0/24` and prd `10.20.0.0/24`, so the two can be
   peered or connected later.
 - **No workspaces.** The environment is chosen by the two files above, never by a workspace.
-- **Apply and destroy** of `foundation` are done by the pipeline ([ci.md](ci.md)): a release tag
-  applies, the destroy workflow destroys. Do not run them from a laptop. The `access` stack is the
+- **Apply and destroy** of `foundation` and `serverless` are done by the pipeline ([ci.md](ci.md)):
+  a release tag applies, the destroy workflow destroys. Do not run them from a laptop. The `access` stack is the
   exception: it is applied by hand by a project Owner, after its pull request is approved.
 
 ## Secrets
@@ -85,9 +85,9 @@ use non-overlapping IP address spaces to allow peering:
 - **Cloud NAT** provides outbound internet connectivity for private nodes/pods to pull images and packages
   without exposing external IP addresses.
 - **Tear-down**: `terraform destroy` removes all network resources (including the hourly
-  billable Cloud NAT gateway and Cloud Router). The budget alerts live in the `access` stack
-  with `prevent_destroy = true`, so destroying `foundation` leaves the budget safeguards intact
-  and runs cleanly.
+  billable Cloud NAT gateway and Cloud Router). The budget alerts live in the `access` stack,
+  which the destroy workflow never touches, so destroying `foundation` leaves the budget
+  safeguards intact.
 
 ## GKE Cluster & Runner Node Pools
 
@@ -151,7 +151,7 @@ in both environments, and changes only through a pull request.
 | Maximum runner nodes | 2 | `runner_node_max_count` in `infra/foundation/<env>.tfvars`, used as `total_max_node_count` of `runner-pool` in `gke.tf` |
 | Runner nodes when idle | 0 | `total_min_node_count` of `runner-pool` in `infra/foundation/gke.tf` |
 | Maximum runners | 2 | `runner_max_count` in `infra/foundation/<env>.tfvars`, passed to ARC as `maxRunners` in `helm-arc.tf` |
-| System node | 1, fixed, `e2-small` | `node_count` of `system-pool` in `infra/foundation/gke.tf` |
+| System node | 1, fixed, `e2-medium` | `node_count` of `system-pool` in `infra/foundation/gke.tf` |
 | Runner machines | Spot `e2-medium` | `spot = true` on `runner-pool` in `infra/foundation/gke.tf` |
 | Node auto-provisioning | off | `cluster_autoscaling { enabled = false }` in `infra/foundation/gke.tf` |
 | Monthly budget | 20 EUR per project, alerts at 50 %, 90 %, 100 % and forecast 100 % | `infra/access/budget.tf`, `budget_amount` in `infra/access/<env>.tfvars` |
@@ -178,7 +178,6 @@ and `scripts/watch-runner-scaling.sh` records the runner nodes and pods as CSV m
 - Some costs run as long as the `foundation` stack exists, even with no job: the GKE cluster
   management fee, the `system-pool` node, Cloud NAT, and the cluster monitoring and logging. To stop
   them, run the manual destroy workflow (see [Clean Teardown](#clean-teardown)); the budgets and the
-  human access stay, since they live in the `access` stack.
   human access stay, since they live in the `access` stack.
 
 ### Connecting & Operating the Cluster
@@ -209,7 +208,13 @@ kubectl describe nodes -l role=runner | grep -E "(Taints|Allocated resources)"
 
 ### Runner Authentication (GitHub App)
 
-The ARC runner controller registers with GitHub using an **organization-owned GitHub App** (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)). Credentials never pass through Terraform or Helm values, preventing accidental exposure in state files or logs.
+The ARC runner controller is meant to register with GitHub using an **organization-owned GitHub App** (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)). Credentials never pass through Terraform or Helm values, preventing accidental exposure in state files or logs.
+
+**Current state:** both environments still use the personal access token in `arc-github-token`:
+`runner_auth_type = "token"` in `infra/foundation/<env>.tfvars` (the variable defaults to `app`).
+The switch waits until the three GitHub App secrets below have values (#175). To switch, add the
+values, set `runner_auth_type = "app"` in both `tfvars` and release; the `arc-secret` chart then
+copies the App keys instead of `github_token`.
 
 #### 1. GitHub App Permissions
 
@@ -243,7 +248,7 @@ gcloud secrets versions add arc-github-app-private-key \
   --project=teampasx-cloudnative-dev --data-file=/path/to/private-key.pem
 ```
 
-External Secrets Operator (ESO) synchronizes these secrets into the Kubernetes secret `arc-github` (namespace `arc-runners`) every hour, populating `github_app_id`, `github_app_installation_id`, and `github_app_private_key`.
+With `runner_auth_type = "app"`, External Secrets Operator (ESO) synchronizes these secrets into the Kubernetes secret `arc-github` (namespace `arc-runners`) every hour, populating `github_app_id`, `github_app_installation_id`, and `github_app_private_key`. With `token`, it copies `arc-github-token` into the key `github_token`.
 
 #### 3. Private Key Rotation Runbook
 
@@ -277,7 +282,7 @@ To rotate the GitHub App private key without downtime:
 
 #### 4. Legacy Token Decommissioning
 
-If migrating from the legacy Personal Access Token (`arc-github-token`):
+Once `runner_auth_type = "app"` is released in an environment, retire the personal access token (`arc-github-token`):
 1. Confirm the runner listener is authenticated and functioning via the GitHub App (`kubectl get pods -n arc-runners`).
 2. Revoke the personal access token on GitHub (`Settings > Developer Settings > Personal access tokens`).
 3. Destroy the secret versions in Secret Manager:
@@ -394,13 +399,22 @@ each project it creates:
 - a workload identity pool `github` and a provider `github-actions` that trusts GitHub's OIDC
   tokens, and refuses every token that does not come from the repository named in
   `github_repository`;
-- the service account `github-plan`, read-only (Viewer and Security Reviewer on the project), which
-  any workflow of the repository may impersonate. Plans use it, including on pull requests;
+- the service account `github-plan`, read-only, which any workflow of the repository may
+  impersonate. Plans use it, including on pull requests. Its project roles are Viewer, Security
+  Reviewer, Service Usage Consumer, API Keys Viewer (refreshing the gateway's API key reads its
+  value), and the custom role `helmStateReader` (read the Kubernetes secrets where Helm stores its
+  releases);
 - the service account `github-apply`, which creates and changes resources using least-privilege
-  predefined roles (Compute Network Admin, Container Admin, Service Usage Admin, IAM Service
-  Account Admin/User, Project IAM Admin, Secret Manager Admin, Run Admin, Cloud Functions Admin, API Gateway Admin, API Keys Admin, Storage Admin,
-  Monitoring Admin, Logging Admin), and which only a job that runs in the GitHub environment of the same name
-  as the Terraform environment (`dev` or `prd`) may impersonate;
+  predefined roles instead of Editor, and which only a job that runs in the GitHub environment of
+  the same name as the Terraform environment (`dev` or `prd`) may impersonate. The list is
+  `apply_project_roles` in `infra/access/main.tf`: Compute Network Admin, Kubernetes Engine
+  Admin, Service Usage Admin, Service Account Admin, Service Account User, Project IAM Admin,
+  Secret Manager Admin, Cloud Run Admin, Cloud Functions Admin, API Gateway Admin, Service
+  Management Admin (#188, enables the gateway's managed service), API Keys Admin, Storage Admin,
+  Monitoring Admin, Logging Admin, and for the serverless stack Pub/Sub Admin, Datastore Owner,
+  Firebase Rules Admin, Firebase Admin, Identity Platform Admin and Artifact Registry Admin. It
+  has no project-wide Service Account Token Creator: the serverless stack grants that role only on
+  the service accounts that need it;
 - the write access of both accounts to the state bucket, because Terraform locks the state even
   for a plan.
 
@@ -421,9 +435,10 @@ read its own backend configuration: change both together.
 Human access to the GCP projects is managed as code in `infra/access/members.tf`. Keeping these permissions in the `access` stack guarantees that running `terraform destroy` on `infra/foundation` removes the networking infrastructure without ever locking team members or the instructor out:
 
 - **Instructor**: `jeremie@jjaouen.com` is granted `roles/editor` on both `dev` and `prd` (`instructor_email` variable).
-  The instructor's *Billing Account Viewer* role on the billing account is granted by hand, not by
-  Terraform: the plan account cannot read the billing account's policy, so it made every plan of
-  `access` fail. A `removed` block in `members.tf` makes Terraform forget it without deleting it.
+  The instructor's *Billing Account Viewer* role on the billing account of `billing_account` is
+  also managed as code (`instructor_billing_viewer_account`). The binding on the previous billing
+  account is only forgotten by Terraform (a `removed` block in `members.tf`), not deleted: a billing
+  admin removes it by hand.
 - **Team members**: `aurelienbara13@gmail.com`, `nicolaslouis320@gmail.com`, and `quaduval@gmail.com` are granted `roles/owner` on both projects (`team_members` variable).
 
 ## Create a state bucket

@@ -46,3 +46,8 @@ Initially, ARC authenticated via a fine-grained Personal Access Token (`arc-gith
 - Positive: no credentials appear in the repository, the Terraform state, or Helm values; rotating the private key requires only a new Secret Manager version without restarting the cluster; rebuilt clusters resolve secrets automatically; runner authentication does not depend on an individual's GitHub account.
 - Negative / trade-offs accepted: one more operator on a small system node; Workload Identity must be enabled on the cluster and its node pools; the `access` stack must be applied before `foundation`.
 - Follow-up work: private key rotation is documented in [docs/infra.md](../infra.md#runner-authentication-github-app).
+
+Update 2026-11-30: the migration to the GitHub App is prepared but not active. Both environments
+still set `runner_auth_type = "token"` in `infra/foundation/<env>.tfvars`, so ESO copies
+`arc-github-token` into `github_token`, until the three App secrets have values (#175). The token
+is therefore not revoked yet.

@@ -47,3 +47,19 @@ Option 3.
 - Follow-up work: define the tile worker's debounce and the document schema in
   `docs/data-model.md` when the first pixel is stored; exempt unqueried fields from indexing to
   reduce write cost.
+
+## Update 2026-11-30
+
+The implementation follows option 1, not option 3 ([data-model.md](../data-model.md)):
+
+- **State**: one Firestore document per 64×64 chunk, `chunks/chunk_X_Y`, with a `pixels` map
+  (`"lx,ly" -> {color, author, timestamp}`), the chunk `epoch` and the last 50 `processedEvents`.
+- **Rendering**: no Cloud Storage tiles, no CDN, no tile worker. The frontend listens to the chunk
+  documents (ADR-0008 update); `/get` and `/snapshot` render one PNG from the chunks of the current
+  epoch.
+- **Consistency**: no ordering keys. Each chunk is written in one Firestore transaction that also
+  reads the epoch; last write wins per pixel by event timestamp; redelivered events are skipped.
+- **Clear**: as decided, `/admin clear` increments `config/system.epoch`; the worker then deletes
+  the `chunks` collection at once.
+- **Rate limit and pause**: one token-bucket document per user, `ratelimits/{userId}` (20 pixels per
+  minute, `overrideLimit` set by `/admin ratelimit`); the pause flag is `config/system.paused`.
