@@ -33,7 +33,7 @@ of the foundation keeps their values.
 
 Initially, ARC authenticated via a fine-grained Personal Access Token (`arc-github-token`). To eliminate reliance on an individual's personal account and token expiration risks, authentication has been migrated to an **organization-owned GitHub App**:
 
-1. **Organization-Level Identity**: The GitHub App is owned by the organization and installed exclusively on `R-PalaceOnDanse/Cloud-Native-DevOps` with minimal required scopes (`Actions: Read & write`, `Administration: Read & write`, `Checks: Read`).
+1. **Organization-Level Identity**: The GitHub App is owned by the organization and installed exclusively on `R-PalaceOnDanse/Cloud-Native-DevOps` with the minimal permissions ARC needs for repository-level runners (`Administration: Read & write`, `Metadata: Read`).
 2. **Secret Manager Storage**: Three secrets live in Secret Manager with `prevent_destroy = true`:
    - `arc-github-app-id`: numeric GitHub App ID.
    - `arc-github-app-installation-id`: numeric installation ID for the repository.
@@ -51,3 +51,9 @@ Update 2026-11-30: the migration to the GitHub App is prepared but not active. B
 still set `runner_auth_type = "token"` in `infra/foundation/<env>.tfvars`, so ESO copies
 `arc-github-token` into `github_token`, until the three App secrets have values (#175). The token
 is therefore not revoked yet.
+
+Update 2026-12-02: the GitHub App `teampasx-arc-runners` exists, is owned by the organization and
+installed on the repository, and its three secrets have values in both projects. Both
+environments now set `runner_auth_type = "app"`. The personal token is revoked and its Secret
+Manager versions destroyed once the release that carries this change runs in both environments
+([infra.md](../infra.md#4-legacy-token-decommissioning)).

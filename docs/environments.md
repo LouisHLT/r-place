@@ -84,7 +84,7 @@ Defined in `infra/foundation`, applied by `terraform-deploy` (versions in the su
 | Alert Policies (`google_monitoring_alert_policy`) | Node CPU/Memory high, container restarts, runner jobs waiting, hello errors | same as dev | Alerts on resource pressure, container failures, runners and the function; each one emails the three team members (`alert_emails`) |
 | Grafana (`helm_release`) and the PodMonitoring of the runner controller | applied | applied | Dashboards of the cluster and the functions ([ADR-0021](adr/0021-prometheus-and-grafana-for-monitoring.md)) |
 | Workload Identity and External Secrets Operator (`helm_release`) | applied | applied | Copies the runner credentials from Secret Manager into the cluster ([ADR-0016](adr/0016-external-secrets-operator.md)) |
-| Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners (`runner_max_count`) on the `runner-pool`, authenticated with the token in `arc-github-token` (`runner_auth_type = "token"`) until the GitHub App secrets have values (#175) ([ADR-0014](adr/0014-actions-runner-controller.md)) |
+| Actions Runner Controller (`helm_release`) | applied | applied | Scale set `arc-dev` / `arc-prd`, 0 to 2 runners (`runner_max_count`) on the `runner-pool`, authenticated with the organization's GitHub App `teampasx-arc-runners` (`runner_auth_type = "app"`, #151) ([ADR-0014](adr/0014-actions-runner-controller.md)) |
 
 ### Serverless stack, in both projects
 
@@ -115,7 +115,7 @@ is in [ADR-0011](adr/0011-workload-identity-in-the-access-stack.md) and the beha
 | Impersonation bindings | `roles/iam.workloadIdentityUser` on each account | Who may use each account, as described above |
 | Enabled APIs | Cloud Resource Manager, IAM, IAM Credentials, Security Token Service, Cloud Billing, Secret Manager | Required by the federation, the budget and the secrets; left enabled on destroy |
 | Secret `grafana-admin-password` | Secret Manager | Admin password of Grafana, value added by hand, `prevent_destroy` |
-| Secret `arc-github-token` | Secret Manager | GitHub token of the runner controller, value added by hand, `prevent_destroy` ([ADR-0016](adr/0016-external-secrets-operator.md)) |
+| Secret `arc-github-token` | Secret Manager | Former personal token of the runner controller, read only in the rollback mode `runner_auth_type = "token"`; its versions are destroyed once the App is active, `prevent_destroy` ([ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Secrets `arc-github-app-id`, `arc-github-app-installation-id`, `arc-github-app-private-key` | Secret Manager | GitHub App credentials of the runner controller, values added by hand, `prevent_destroy` (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)) |
 | Human access, billing viewer of the instructor, and budget (`members.tf`, `budget.tf`) | Billing account `015B95-C1627B-339E15` (free credits) | Managed as code; the bindings of the previous account `01A021-589B0D-8ED8BC` are only forgotten by Terraform, remove them by hand |
 

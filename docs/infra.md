@@ -208,22 +208,20 @@ kubectl describe nodes -l role=runner | grep -E "(Taints|Allocated resources)"
 
 ### Runner Authentication (GitHub App)
 
-The ARC runner controller is meant to register with GitHub using an **organization-owned GitHub App** (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)). Credentials never pass through Terraform or Helm values, preventing accidental exposure in state files or logs.
+The ARC runner controller registers with GitHub using an **organization-owned GitHub App** (Issue #151, [ADR-0016](adr/0016-external-secrets-operator.md)). Credentials never pass through Terraform or Helm values, preventing accidental exposure in state files or logs.
 
-**Current state:** both environments still use the personal access token in `arc-github-token`:
-`runner_auth_type = "token"` in `infra/foundation/<env>.tfvars` (the variable defaults to `app`).
-The switch waits until the three GitHub App secrets below have values (#175). To switch, add the
-values, set `runner_auth_type = "app"` in both `tfvars` and release; the `arc-secret` chart then
-copies the App keys instead of `github_token`.
+Both environments set `runner_auth_type = "app"` in `infra/foundation/<env>.tfvars` (the variable
+also defaults to `app`). The `arc-secret` chart then copies the three App secrets into the
+Kubernetes secret `arc-github`. With `token`, it copies the personal token of `arc-github-token`
+instead; that mode is kept only as a rollback.
 
 #### 1. GitHub App Permissions
 
-The GitHub App is created under the organization and installed on `R-PalaceOnDanse/Cloud-Native-DevOps` with strictly minimal required permissions:
+The GitHub App `teampasx-arc-runners` is owned by the organization `R-PalaceOnDanse` and installed only on `R-PalaceOnDanse/Cloud-Native-DevOps`, with the permissions ARC needs for repository-level runners and nothing else:
 - **Repository permissions**:
-  - `Actions`: Read and write (to register and dispatch runner jobs)
-  - `Administration`: Read and write (to manage repository runner scale sets)
-  - `Checks`: Read (to observe workflow execution status)
+  - `Administration`: Read and write (to register the runner scale set and its runners)
   - `Metadata`: Read-only (mandatory default)
+- **Webhook**: inactive (the listener polls GitHub; it receives no webhook).
 
 #### 2. Storing Credentials in Secret Manager
 
@@ -283,11 +281,24 @@ To rotate the GitHub App private key without downtime:
 #### 4. Legacy Token Decommissioning
 
 Once `runner_auth_type = "app"` is released in an environment, retire the personal access token (`arc-github-token`):
-1. Confirm the runner listener is authenticated and functioning via the GitHub App (`kubectl get pods -n arc-runners`).
-2. Revoke the personal access token on GitHub (`Settings > Developer Settings > Personal access tokens`).
-3. Destroy the secret versions in Secret Manager:
+1. Confirm the runner listener is authenticated through the GitHub App:
    ```bash
-   gcloud secrets versions destroy arc-github-token --version=1 --project=teampasx-cloudnative-dev
+   kubectl get externalsecret -n arc-runners arc-github          # SecretSynced
+   kubectl get secret arc-github -n arc-runners -o jsonpath='{.data}' | grep -o 'github_app_[a-z_]*'
+   kubectl get pods -n arc-systems                               # the listener is Running
+   ```
+   ARC may keep a listener started with the old secret. If it logs authentication errors, delete
+   its pod and the controller recreates it with the new one:
+   `kubectl delete pod -n arc-systems -l app.kubernetes.io/component=runner-scale-set-listener`.
+2. Check that a pull request job runs on a runner of the scale set.
+3. Revoke the personal access token on GitHub (`Settings > Developer Settings > Personal access tokens`, on the account that created it).
+4. Destroy the secret versions in both projects. The secret itself stays: it has `prevent_destroy`, and the `token` mode reads it on a rollback.
+   ```bash
+   for P in teampasx-cloudnative-dev teampasx-cloudnative-prd; do
+     for V in $(gcloud secrets versions list arc-github-token --project=$P --filter=state=enabled --format='value(name)'); do
+       gcloud secrets versions destroy "$V" --secret=arc-github-token --project=$P --quiet
+     done
+   done
    ```
 
 ### Cluster Monitoring & Observability
