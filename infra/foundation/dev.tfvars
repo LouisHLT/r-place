@@ -15,5 +15,5 @@ alert_emails = [
 runner_node_max_count = 2
 runner_max_count      = 2
 
-# ARC authenticates with the token in arc-github-token until the GitHub App secrets have values (#151).
-runner_auth_type = "token"
+# ARC authenticates with the organization's GitHub App, whose three secrets are in Secret Manager (#151).
+runner_auth_type = "app"
