@@ -118,7 +118,7 @@ Implemented and tested in `app/common/src/canvas/coordinates.ts`; the worker use
 
 > Not written in production: no function creates delta documents, and the frontend listens to the
 > chunk documents themselves (`chunks/{chunkId}`) and to `config/system`. The schema, the helper
-> (`app/common/src/deltas.ts`) and a read rule in `firestore.rules` remain; no Firestore TTL policy
+> (`app/common/src/canvas/deltas.ts`) and a read rule in `firestore.rules` remain; no Firestore TTL policy
 > is deployed.
 
 - **Path**: `chunks/{chunkId}/deltas/{deltaId}` (e.g. `chunks/chunk_0_0/deltas/delta_1700000000000_abc123`)
@@ -146,7 +146,7 @@ Implemented and tested in `app/common/src/canvas/coordinates.ts`; the worker use
 - **Path**: `gs://<project>-canvas-snapshots/snapshots/<ISO timestamp>.png` (e.g. `snapshots/2026-11-25T14-03-07-123Z.png`)
 - **Output**: one PNG of the painted area (bounding box plus a margin), longest side at most 1024 pixels.
 - **Delivery**: private bucket; `snapshot-notifier` signs a V4 read URL valid 1 hour ([serverless.md](serverless.md#the-application-pipeline-c06--c07)).
-- The per-chunk tile renderer of Issue #54 (`renderTileToPng`, `app/common/src/tile-renderer.ts`) is
+- The per-chunk tile renderer of Issue #54 (`renderTileToPng`, `app/common/src/canvas/tile-renderer.ts`) is
   tested but not used: no tile is stored and no Cloud CDN is deployed.
 
 ---
