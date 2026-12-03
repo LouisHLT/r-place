@@ -162,11 +162,14 @@ Throughput (Pixels):  773.19 pixels/s
 ```
 
 ### Healthy Criteria Checklist
-- [x] **Success Rate**: $\ge 98\%$ HTTP 202 Accepted.
-- [x] **Proxy Latency**: p95 $< 250\text{ ms}$.
-- [x] **Queue Draining**: Pub/Sub queue backlog returns to 0 within 60 seconds of test completion.
-- [x] **Zero DLQ**: No messages routed to `pixel-draw-events-dlq`.
-- [x] **No Ghost Pixels**: Firestore chunk documents contain valid pixel arrays, and all connected web frontends update via `onSnapshot` without requiring a browser refresh.
+
+To tick on a real run; no burst result is recorded in the repository yet.
+
+- [ ] **Success Rate**: $\ge 98\%$ HTTP 202 Accepted.
+- [ ] **Proxy Latency**: p95 $< 250\text{ ms}$.
+- [ ] **Queue Draining**: Pub/Sub queue backlog returns to 0 within 60 seconds of test completion.
+- [ ] **Zero DLQ**: No messages routed to `pixel-draw-events-dlq`.
+- [ ] **No Ghost Pixels**: Firestore chunk documents contain valid pixel arrays, and all connected web frontends update via `onSnapshot` without requiring a browser refresh.
 
 The sample report above is illustrative. The `Rate Limited (429)` line counts 429 answers, which this pipeline never returns (see below), so it stays at 0.
 
