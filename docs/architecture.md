@@ -294,7 +294,7 @@ Dashboards (as code):
 
 Every alert e-mails the three team members. Application alerts: functions 5xx rate, messages sent
 to `pixel-draw-events-dlq` or `snapshot-ready-dlq`, oldest unacked message on `draw-worker-sub` over
-60 s. Cluster alerts: node CPU or memory over 85 %, container restarts, runner jobs waiting 10 min or every runner busy 8 min,
+60 s. Cluster alerts: node CPU or memory over 85 %, container restarts, runner jobs waiting or every runner busy 8 min,
 `hello` 5xx (ADR-0010, ADR-0021, [observability.md](observability.md)).
 
 ## IAM boundaries
