@@ -286,7 +286,9 @@ resource "google_monitoring_alert_policy" "container_restarts" {
   ]
 }
 
-# Alert 4: a job waits for a runner for 10 minutes (the pool is full or does not scale up).
+# Alert 4: a job waits for a runner (the pool is full or does not scale up).
+# GitHub assigns at most maxRunners jobs to the scale set, so a job held back by that ceiling never
+# shows in gha_assigned_jobs: the second condition catches a pool that stays saturated instead.
 # The gha_* metrics come from the runner controller, collected by the PodMonitoring of arc-metrics.
 resource "google_monitoring_alert_policy" "runner_jobs_waiting" {
   project      = var.project_id
@@ -306,8 +308,19 @@ resource "google_monitoring_alert_policy" "runner_jobs_waiting" {
     }
   }
 
+  conditions {
+    display_name = "All runners busy for 8 minutes"
+
+    condition_prometheus_query_language {
+      query                     = "sum(gha_busy_runners) >= sum(gha_max_runners)"
+      duration                  = "480s"
+      evaluation_interval       = "60s"
+      disable_metric_validation = true
+    }
+  }
+
   documentation {
-    content   = "Workflow jobs are waiting for a self-hosted runner. Check the runner pool and the ARC listener in the Grafana cluster dashboard."
+    content   = "Workflow jobs are waiting for a self-hosted runner, or every runner has been busy for 8 minutes (extra jobs queue on GitHub). Check the runner pool and the ARC listener in the Grafana cluster dashboard."
     mime_type = "text/markdown"
   }
 
