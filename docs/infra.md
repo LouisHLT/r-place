@@ -318,7 +318,7 @@ Cloud Logging ([ADR-0010](adr/0010-native-gcp-observability.md)):
   - **Node High CPU**: Sustained allocatable CPU > 85% for 5 minutes.
   - **Node High Memory**: Sustained allocatable memory > 85% for 5 minutes.
   - **Container Restarts**: Elevated restart rates alerting operators to CrashLoopBackOff or runner failures.
-  - **Runner jobs waiting**: jobs assigned but not running for 10 minutes, or every runner busy for 8 minutes (PromQL on the `gha_*` metrics of the runner controller). The second condition is needed because GitHub never assigns more jobs than `maxRunners`.
+  - **Runner jobs waiting**: jobs assigned but not running, or every runner busy, for 8 minutes (one PromQL query on the `gha_*` metrics of the runner controller). The second half is needed because GitHub never assigns more jobs than `maxRunners`.
   - **Hello errors**: any 5xx response of the `hello` function.
   - Every policy emails the addresses of `alert_emails` in `<env>.tfvars` (one `google_monitoring_notification_channel` each).
 ### Grafana
