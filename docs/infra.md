@@ -451,6 +451,10 @@ Human access to the GCP projects is managed as code in `infra/access/members.tf`
   account is only forgotten by Terraform (a `removed` block in `members.tf`), not deleted: a billing
   admin removes it by hand.
 - **Team members**: `aurelienbara13@gmail.com`, `nicolaslouis320@gmail.com`, and `quaduval@gmail.com` are granted `roles/owner` on both projects (`team_members` variable).
+  The prd project belongs to the organization `quaduval-org`, which refuses `roles/owner` for an
+  account outside the organization until that account accepts an invitation
+  (`ORG_MUST_INVITE_EXTERNAL_OWNERS`). For a new team member in prd, send the invitation from
+  *IAM > Grant access* first, then apply the access stack.
 
 ## Create a state bucket
 
@@ -486,6 +490,10 @@ source for those values. Both `dev` and `prd` share the same billing account (`0
 | 90 % | actual spend |
 | 100 % | actual spend |
 | 100 % | forecasted spend |
+
+The budgets exclude credits (`credit_types_treatment = "EXCLUDE_ALL_CREDITS"`): while the free-trial
+credits pay the bill, the net spend stays at 0 €, so a budget that counted them would never alert.
+The thresholds follow the real usage instead (dev used 29 € in November 2026).
 
 **Do not create a budget by hand** (`gcloud billing budgets create`): the budget is in the Terraform
 state, and a second one would send every alert twice. To change an amount, change `budget_amount`
