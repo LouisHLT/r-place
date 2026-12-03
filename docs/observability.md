@@ -54,7 +54,7 @@ Foundation stack (`infra/foundation/monitoring.tf`):
 | Node CPU high | Allocatable utilization > 85% for 5 min |
 | Node memory high | Allocatable utilization > 85% for 5 min |
 | Container restarts | Restart rate > 0.05/s for 5 min, per pod |
-| Runner jobs waiting | PromQL `sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0` for 10 min (`disable_metric_validation = true`, as the metrics exist only once ARC exports them) |
+| Runner jobs waiting | PromQL `sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0` for 10 min, or `sum(gha_busy_runners) >= sum(gha_max_runners)` for 8 min: GitHub assigns at most `maxRunners` jobs, so a job held back by that ceiling only shows as a saturated pool (`disable_metric_validation = true`, as the metrics exist only once ARC exports them) |
 | hello errors | Any 5xx on the `hello` function for 60s |
 
 ### Testing & Validation Runbook
