@@ -28,11 +28,12 @@ resource "google_container_cluster" "primary" {
 
   # Cloud Operations (Monitoring and Logging) with Managed Service for Prometheus (ADR-0010)
   monitoring_config {
+    # Same order as the API returns them, so the plan shows no change.
     enable_components = [
       "SYSTEM_COMPONENTS",
       "APISERVER",
-      "CONTROLLER_MANAGER",
-      "SCHEDULER"
+      "SCHEDULER",
+      "CONTROLLER_MANAGER"
     ]
     managed_prometheus {
       enabled = true
