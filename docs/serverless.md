@@ -255,6 +255,7 @@ call the function, so the identity cannot be forged.
    ```bash
    printf '%s' "<client secret>" | gcloud secrets versions add discord-client-secret --data-file=- --project=<project>
    printf '%s' "<public key>"    | gcloud secrets versions add discord-public-key   --data-file=- --project=<project>
+   printf '%s' "<any demo value>" | gcloud secrets versions add hello-greeting     --data-file=- --project=<project>
    ```
 4. Bring the bot to the Discord server and register its commands. This needs no deployment:
    - invite it with
