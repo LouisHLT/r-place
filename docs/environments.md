@@ -33,7 +33,8 @@ A release applies dev first, then waits for the approval of the `prd` environmen
 prd. Both environments run the same version.
 
 Values set by hand in each project after the first serverless apply (Terraform creates the secrets
-empty): the versions of the secrets `discord-public-key` and `discord-client-secret`. The Discord
+empty): the versions of the secrets `discord-public-key`, `discord-client-secret` and `hello-greeting`.
+Without a version, the function that reads the secret answers 500 (`/hello` did until 2026-12-01). The Discord
 application is shared by both environments, so its *Interactions Endpoint URL* points at the
 gateway of one environment at a time (prd for the defense).
 
