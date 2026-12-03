@@ -9,7 +9,7 @@ Welcome to the Cloud Native DevOps documentation hub. This directory contains al
 - **[architecture.md](architecture.md)**: Global system architecture, component topologies, and end-to-end data flow diagrams.
 - **[data-model.md](data-model.md)**: Firestore chunking strategy (64×64), Last-Write-Wins (LWW) conflict resolution, and $O(1)$ epoch resets.
 - **[events.md](events.md)**: CloudEvent specification, event schemas, payload formats, and correlation ID tracking.
-- **[adr/](adr/)**: Architecture Decision Records (ADR-0001 through ADR-0022) documenting all major architectural choices.
+- **[adr/](adr/)**: Architecture Decision Records (ADR-0001 through ADR-0023) documenting all major architectural choices.
 
 ---
 

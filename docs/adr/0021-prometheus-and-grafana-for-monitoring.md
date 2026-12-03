@@ -1,6 +1,6 @@
 # ADR-0021 — Prometheus and Grafana for the dashboards
 
-- **Status**: Accepted
+- **Status**: Accepted, hosting and access of Grafana superseded by [ADR-0023](0023-grafana-on-cloud-run-behind-iap.md)
 - **Date**: 2026-11-23
 - **Deciders**: project owner; team approval through pull request review
 - **Supersedes**: the dashboards part of [ADR-0010](0010-native-gcp-observability.md)
