@@ -288,7 +288,8 @@ resource "google_monitoring_alert_policy" "container_restarts" {
 
 # Alert 4: a job waits for a runner (the pool is full or does not scale up).
 # GitHub assigns at most maxRunners jobs to the scale set, so a job held back by that ceiling never
-# shows in gha_assigned_jobs: the second condition catches a pool that stays saturated instead.
+# shows in gha_assigned_jobs: the query also fires on a pool that stays saturated. Cloud Monitoring
+# accepts a single PromQL condition per policy, so both cases share one query and one duration.
 # The gha_* metrics come from the runner controller, collected by the PodMonitoring of arc-metrics.
 resource "google_monitoring_alert_policy" "runner_jobs_waiting" {
   project      = var.project_id
@@ -298,21 +299,10 @@ resource "google_monitoring_alert_policy" "runner_jobs_waiting" {
   notification_channels = [for channel in google_monitoring_notification_channel.email : channel.id]
 
   conditions {
-    display_name = "Jobs assigned but not running for 10 minutes"
+    display_name = "Jobs waiting or all runners busy for 8 minutes"
 
     condition_prometheus_query_language {
-      query                     = "sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0"
-      duration                  = "600s"
-      evaluation_interval       = "60s"
-      disable_metric_validation = true
-    }
-  }
-
-  conditions {
-    display_name = "All runners busy for 8 minutes"
-
-    condition_prometheus_query_language {
-      query                     = "sum(gha_busy_runners) >= sum(gha_max_runners)"
+      query                     = "(sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0) or (sum(gha_busy_runners) >= sum(gha_max_runners))"
       duration                  = "480s"
       evaluation_interval       = "60s"
       disable_metric_validation = true

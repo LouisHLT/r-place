@@ -54,7 +54,7 @@ Foundation stack (`infra/foundation/monitoring.tf`):
 | Node CPU high | Allocatable utilization > 85% for 5 min |
 | Node memory high | Allocatable utilization > 85% for 5 min |
 | Container restarts | Restart rate > 0.05/s for 5 min, per pod |
-| Runner jobs waiting | PromQL `sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0` for 10 min, or `sum(gha_busy_runners) >= sum(gha_max_runners)` for 8 min: GitHub assigns at most `maxRunners` jobs, so a job held back by that ceiling only shows as a saturated pool (`disable_metric_validation = true`, as the metrics exist only once ARC exports them) |
+| Runner jobs waiting | PromQL `(sum(gha_assigned_jobs) - sum(gha_running_jobs) > 0) or (sum(gha_busy_runners) >= sum(gha_max_runners))` for 8 min, a single query because a policy takes one PromQL condition: GitHub assigns at most `maxRunners` jobs, so a job held back by that ceiling only shows as a saturated pool (`disable_metric_validation = true`, as the metrics exist only once ARC exports them) |
 | hello errors | Any 5xx on the `hello` function for 60s |
 
 ### Testing & Validation Runbook
@@ -62,7 +62,7 @@ To verify alert triggers during testing:
 1. **Trigger DLQ Alert**: Publish a malformed JSON payload directly to `pixel-draw-events`. The worker answers 400, and after 5 delivery attempts the message moves to the DLQ, triggering the notification.
 2. **Trigger 5xx Error Alert**: Send rapid requests to a function with an invalid configuration.
 3. **Trigger Backlog Alert**: Run the burst load test (`tests/load/`) while worker max instances are constrained.
-4. **Trigger Runner Alert**: Start the `runner-load-test` workflow with more jobs than `runner_max_count` (`jobs=3`, `minutes=10`). Both runners stay busy, so the condition *All runners busy for 8 minutes* opens the incident; the extra job is not counted in `gha_assigned_jobs` (checked on dev, 2026-12-02).
+4. **Trigger Runner Alert**: Start the `runner-load-test` workflow with more jobs than `runner_max_count` (`jobs=3`, `minutes=10`). Both runners stay busy, so the second half of the query opens the incident after 8 minutes; the extra job is not counted in `gha_assigned_jobs` (checked on dev, 2026-12-02).
 
 ---
 

@@ -2,7 +2,7 @@
  * Serverless Alert Policies & Notification Channels (Issue #87)
  *
  * Implements real-time alerting for critical application problems:
- * 1. High Cloud Functions 5xx Error Rate (>5% over 60s)
+ * 1. Cloud Functions 5xx responses above 0.05 per second for 60s, per function
  * 2. Pub/Sub Dead-Letter Queue (DLQ) Active Messages (>0)
  * 3. Pub/Sub Message Backlog Age (>60s oldest unacknowledged message)
  */
@@ -23,7 +23,7 @@ resource "google_monitoring_notification_channel" "email" {
 
 resource "google_monitoring_alert_policy" "cloud_functions_error_rate" {
   project      = var.project_id
-  display_name = "Cloud Functions High Error Rate (>5% 5xx)"
+  display_name = "Cloud Functions High Error Rate (5xx > 0.05/s)"
   combiner     = "OR"
 
   conditions {
@@ -46,7 +46,7 @@ resource "google_monitoring_alert_policy" "cloud_functions_error_rate" {
   notification_channels = [for channel in google_monitoring_notification_channel.email : channel.id]
 
   documentation {
-    content   = "A Cloud Function error rate exceeded 5% over 60s. Inspect logs filtered by `severity>=ERROR` or correlation ID in Cloud Logging."
+    content   = "A Cloud Function returned more than 0.05 5xx responses per second for 60s. Inspect logs filtered by `severity>=ERROR` or correlation ID in Cloud Logging."
     mime_type = "text/markdown"
   }
 }

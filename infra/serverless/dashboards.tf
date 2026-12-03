@@ -4,7 +4,7 @@
  * Displays end-to-end metrics for the serverless collaborative canvas pipeline:
  * - Invocations (Requests/sec per function)
  * - Error rate (5xx per function)
- * - Execution latency (p50, p95 ms)
+ * - Execution latency (p95 ms)
  * - Pub/Sub queue depth (undelivered messages)
  * - Pub/Sub oldest unacked message age (seconds)
  * - Dead-letter queues (DLQ): messages waiting in both inspection subscriptions
@@ -16,13 +16,15 @@ resource "google_monitoring_dashboard" "serverless_app" {
   dashboard_json = jsonencode({
     displayName = "Canvas Serverless Application Dashboard (${var.project_id})"
     gridLayout = {
-      columns = 2
+      columns = "2" # a string, as the API returns it: a number shows a change on every plan
       widgets = [
         {
           title = "Cloud Functions Invocations (Requests / sec)"
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\""
@@ -43,6 +45,8 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"run.googleapis.com/request_count\" resource.type=\"cloud_run_revision\" metric.label.response_code_class=\"5xx\""
@@ -63,14 +67,15 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"run.googleapis.com/request_latencies\" resource.type=\"cloud_run_revision\""
                     aggregation = {
-                      alignmentPeriod    = "60s"
-                      perSeriesAligner   = "ALIGN_PERCENTILE_95"
-                      crossSeriesReducer = "REDUCE_NONE"
-                      groupByFields      = ["resource.label.service_name"]
+                      alignmentPeriod  = "60s"
+                      perSeriesAligner = "ALIGN_PERCENTILE_95"
+                      groupByFields    = ["resource.label.service_name"]
                     }
                   }
                 }
@@ -83,6 +88,8 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" resource.type=\"pubsub_subscription\""
@@ -101,6 +108,8 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"pubsub.googleapis.com/subscription/oldest_unacked_message_age\" resource.type=\"pubsub_subscription\""
@@ -119,6 +128,8 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
+                plotType   = "LINE"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"pubsub.googleapis.com/subscription/num_undelivered_messages\" resource.type=\"pubsub_subscription\" resource.label.subscription_id=one_of(\"${google_pubsub_subscription.dlq_inspection.name}\", \"${google_pubsub_subscription.snapshot_dlq_inspection.name}\")"
@@ -141,7 +152,8 @@ resource "google_monitoring_dashboard" "serverless_app" {
           xyChart = {
             dataSets = [
               {
-                plotType = "STACKED_AREA"
+                plotType   = "STACKED_AREA"
+                targetAxis = "Y1"
                 timeSeriesQuery = {
                   timeSeriesFilter = {
                     filter = "metric.type=\"run.googleapis.com/container/instance_count\" resource.type=\"cloud_run_revision\""
