@@ -62,7 +62,7 @@ To verify alert triggers during testing:
 1. **Trigger DLQ Alert**: Publish a malformed JSON payload directly to `pixel-draw-events`. The worker answers 400, and after 5 delivery attempts the message moves to the DLQ, triggering the notification.
 2. **Trigger 5xx Error Alert**: Send rapid requests to a function with an invalid configuration.
 3. **Trigger Backlog Alert**: Run the burst load test (`tests/load/`) while worker max instances are constrained.
-4. **Trigger Runner Alert**: Start the `runner-load-test` workflow with more jobs than `runner_max_count`, long enough (10 min) for the waiting jobs to fire the alert.
+4. **Trigger Runner Alert**: Start the `runner-load-test` workflow with more jobs than `runner_max_count` (`jobs=3`, `minutes=10`). Both runners stay busy, so the condition *All runners busy for 8 minutes* opens the incident; the extra job is not counted in `gha_assigned_jobs` (checked on dev, 2026-12-02).
 
 ---
 
