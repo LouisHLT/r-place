@@ -67,6 +67,26 @@ export class DrawApiClient {
   }
 
   /**
+   * Sends each pixel in its own request, all at once: a 9×9 brush makes 81 requests of 1 pixel, a
+   * real burst on the gateway, the proxy and the worker's rate limiter (not one request of 81 pixels).
+   * The pixels are split into the ones the proxy queued and the ones it refused, with the reason.
+   */
+  public async submitPixels(
+    pixels: PixelPayload[],
+    token?: string
+  ): Promise<{ accepted: PixelPayload[]; refused: Array<{ pixel: PixelPayload; error: string }> }> {
+    const results = await Promise.all(pixels.map((pixel) => this.submitDraw([pixel], token)));
+    const accepted: PixelPayload[] = [];
+    const refused: Array<{ pixel: PixelPayload; error: string }> = [];
+    results.forEach((result, i) => {
+      const pixel = pixels[i]!;
+      if ('error' in result && result.error) refused.push({ pixel, error: result.error });
+      else accepted.push(pixel);
+    });
+    return { accepted, refused };
+  }
+
+  /**
    * Submits a batch of drawn pixels to the Web Draw Proxy.
    * Propagates W3C traceparent and correlation ID for distributed tracing (Issue #88, #89).
    */

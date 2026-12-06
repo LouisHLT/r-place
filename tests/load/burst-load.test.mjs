@@ -17,7 +17,7 @@ describe('Burst Load Testing Engine (Issue #90)', () => {
     const opts = parseArgs([]);
     assert.equal(opts.concurrency, 10);
     assert.equal(opts.totalRequests, 100);
-    assert.equal(opts.burstSize, 9);
+    assert.equal(opts.burstSize, 81);
     assert.equal(opts.dryRun, false);
     assert.ok(opts.targetUrl.includes('/draw'));
   });
@@ -45,9 +45,9 @@ describe('Burst Load Testing Engine (Issue #90)', () => {
     assert.equal(opts.outputPath, 'custom-report.json');
   });
 
-  test('parseArgs clamps burstSize between 1 and 20 (max token capacity)', () => {
-    const clampedMax = parseArgs(['-b', '50']);
-    assert.equal(clampedMax.burstSize, 20);
+  test('parseArgs clamps burstSize between 1 and 81 (9×9 brush)', () => {
+    const clampedMax = parseArgs(['-b', '500']);
+    assert.equal(clampedMax.burstSize, 81);
 
     const clampedMin = parseArgs(['-b', '0']);
     assert.equal(clampedMin.burstSize, 1);
@@ -101,7 +101,7 @@ describe('Burst Load Testing Engine (Issue #90)', () => {
     assert.equal(summary.totalRequests, 20);
     assert.equal(summary.successfulRequests, 20);
     assert.equal(summary.failedRequests, 0);
-    assert.equal(summary.totalPixels, 80); // 20 requests * 4 pixels
+    assert.equal(summary.totalPixels, 20); // 1 pixel per request
     assert.ok(summary.durationMs > 0);
     assert.ok(summary.requestsPerSecond > 0);
     assert.ok(summary.latency.p95 > 0);
@@ -112,8 +112,10 @@ describe('Burst Load Testing Engine (Issue #90)', () => {
 
   test('runLoadTest tracks live responses, 429 rate limits, and network errors', async () => {
     let callCount = 0;
-    const mockFetch = async () => {
+    const pixelsPerRequest = [];
+    const mockFetch = async (_url, init) => {
       callCount++;
+      pixelsPerRequest.push(JSON.parse(init.body).pixels.length);
       // Return 202 for first 3, 429 for 4th, network error for 5th
       if (callCount <= 3) {
         return new Response(JSON.stringify({ status: 'accepted' }), { status: 202 });
@@ -140,7 +142,8 @@ describe('Burst Load Testing Engine (Issue #90)', () => {
     assert.equal(summary.successfulRequests, 3);
     assert.equal(summary.rateLimitedRequests, 1);
     assert.equal(summary.failedRequests, 2);
-    assert.equal(summary.totalPixels, 9); // 3 * 3
+    assert.equal(summary.totalPixels, 3); // 1 pixel per accepted request
+    assert.deepEqual(pixelsPerRequest, [1, 1, 1, 1, 1]); // a stroke of 3 pixels is 3 requests
     assert.equal(summary.statusCodes[202], 3);
     assert.equal(summary.statusCodes[429], 1);
     assert.equal(summary.statusCodes[0], 1); // Network failure

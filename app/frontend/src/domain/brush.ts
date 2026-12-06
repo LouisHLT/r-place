@@ -66,6 +66,29 @@ export interface StrokeValidationResult {
 }
 
 /**
+ * The checks that block a stroke before anything is sent: drawing disabled for the user, or canvas
+ * paused. The budget is not checked here: each pixel is its own request, and the server's rate limiter
+ * decides which ones are applied.
+ */
+export function validateStrokeStart(maxCapacity: number, isPaused: boolean): StrokeValidationResult {
+  if (maxCapacity <= 0) {
+    return {
+      allowed: false,
+      reason: 'exceeds_max_capacity',
+      message: 'Drawing is disabled for your account by an administrator.',
+    };
+  }
+  if (isPaused) {
+    return {
+      allowed: false,
+      reason: 'paused',
+      message: 'Canvas is paused: drawing is temporarily suspended by an administrator.',
+    };
+  }
+  return { allowed: true };
+}
+
+/**
  * Validates a brush stroke attempt against canvas pause state and token limits.
  * Requirement (Issue #83):
  * "A stroke larger than the limit is explained, not cut."
@@ -77,21 +100,8 @@ export function validateBrushStroke(
   isPaused: boolean = false,
   secondsToWait?: number
 ): StrokeValidationResult {
-  if (maxCapacity <= 0) {
-    return {
-      allowed: false,
-      reason: 'exceeds_max_capacity',
-      message: 'Drawing is disabled for your account by an administrator.',
-    };
-  }
-
-  if (isPaused) {
-    return {
-      allowed: false,
-      reason: 'paused',
-      message: 'Canvas is paused: drawing is temporarily suspended by an administrator.',
-    };
-  }
+  const start = validateStrokeStart(maxCapacity, isPaused);
+  if (!start.allowed) return start;
 
   if (batchLength > maxCapacity) {
     return {
