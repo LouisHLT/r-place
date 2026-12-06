@@ -1,6 +1,6 @@
 # ADR-0009 — Firebase Hosting and Discord OAuth2 with Firebase custom tokens
 
-- **Status**: Accepted
+- **Status**: Accepted, hosting superseded by [ADR-0024](0024-containers-on-cloud-run-no-firestore-in-the-browser.md)
 - **Date**: 2026-10-22
 - **Deciders**: project owner; team approval through the review of the pull request that adds this ADR
 - **Supersedes**: none
@@ -37,3 +37,10 @@ listeners (ADR-0008) and for gateway calls, where the gateway validates the toke
 - To verify before implementing: Terraform support for Firebase Hosting and Firebase
   Authentication; a short spike at the start of the frontend section decides, and a failure is
   recorded in a superseding ADR.
+
+## Update 2026-12-06
+
+The frontend is no longer on Firebase Hosting: it is an nginx container on Cloud Run
+([ADR-0024](0024-containers-on-cloud-run-no-firestore-in-the-browser.md)). The login part of this
+ADR stands: Discord OAuth2, then a Firebase custom token, whose ID token is checked by API Gateway and
+by the realtime service. The Discord redirect URI is now the Cloud Run URL of the frontend.

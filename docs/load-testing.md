@@ -29,7 +29,7 @@ Under load, the system relies on an asynchronous event-driven pipeline:
 [Firestore Chunks] ──(LWW & Batched Deltas)
      │
      ▼
-[Frontend Listeners] ──(onSnapshot zero-polling rendering)
+[Frontend] ◀──(SSE stream from the realtime service, zero polling)
 ```
 
 The load test proves three critical scalability guarantees:
@@ -53,7 +53,7 @@ Each request is `POST {"pixels": [...]}` with an `X-Correlation-Id` header (`tra
 | `-c`, `--concurrency` | `10` | Number of concurrent virtual worker streams |
 | `-n`, `--requests` | `100` | Total number of requests to execute |
 | `-d`, `--duration` | `undefined` | Optional test duration limit in seconds |
-| `-b`, `--burst-size` | `9` (3×3 brush) | Number of pixels per request payload (clamped to 1–20) |
+| `-b`, `--burst-size` | `81` (9×9 brush) | Pixels per stroke (clamped to 1–81). Each pixel is its **own request**, carrying 1 pixel, and the requests of a stroke are sent all at once, like the web brush: `-b 81` is a burst of 81 requests. `-n` counts requests, so pixels. |
 | `--delay` | `20` ms | Delay between consecutive requests per worker stream |
 | `--token` | `undefined` | Firebase ID token of a Discord-linked user, sent as a Bearer token (the gateway requires it on `/draw`) |
 | `--dry-run` | `false` | Runs locally with simulated network latency and mock responses |
@@ -64,9 +64,9 @@ Each request is `POST {"pixels": [...]}` with an `X-Correlation-Id` header (`tra
 ## 3. How to Run the Load Test
 
 ### Scenario A: Local Dry-Run
-Run without external cloud resources to verify concurrency scheduling and report generation (`npm run test:load` runs the same with `-c 5 -n 25 -b 9`):
+Run without external cloud resources to verify concurrency scheduling and report generation (`npm run test:load` runs the same with `-c 5 -n 243 -b 81`):
 ```bash
-node tests/load/burst-load.mjs --dry-run -c 10 -n 100 -b 9
+node tests/load/burst-load.mjs --dry-run -c 10 -n 810 -b 81
 ```
 
 ### Scenario B: Local proxy
@@ -78,13 +78,13 @@ A local `web-draw-proxy` (`npm start --prefix app/functions/web-draw-proxy`, por
 cd infra/serverless
 GATEWAY_URL=$(terraform output -raw gateway_url)
 
-# Execute 500 requests across 20 concurrent streams (4,500 pixels total)
+# 20 concurrent streams, each sending strokes of 81 one-pixel requests at once: 1,620 requests (1,620 pixels)
 node ../../tests/load/burst-load.mjs \
   --url "${GATEWAY_URL}/draw" \
   --token "$TEST_AUTH_TOKEN" \
   -c 20 \
-  -n 500 \
-  -b 9 \
+  -n 1620 \
+  -b 81 \
   --output ../../tests/load/cloud-burst-report.json
 ```
 
@@ -169,7 +169,7 @@ To tick on a real run; no burst result is recorded in the repository yet.
 - [ ] **Proxy Latency**: p95 $< 250\text{ ms}$.
 - [ ] **Queue Draining**: Pub/Sub queue backlog returns to 0 within 60 seconds of test completion.
 - [ ] **Zero DLQ**: No messages routed to `pixel-draw-events-dlq`.
-- [ ] **No Ghost Pixels**: Firestore chunk documents contain valid pixel arrays, and all connected web frontends update via `onSnapshot` without requiring a browser refresh.
+- [ ] **No Ghost Pixels**: Firestore chunk documents contain valid pixel arrays, and all connected web frontends update through the realtime stream without requiring a browser refresh.
 
 The sample report above is illustrative. The `Rate Limited (429)` line counts 429 answers, which this pipeline never returns (see below), so it stays at 0.
 

@@ -2,6 +2,8 @@
 /**
  * Burst Load Testing Tool (Issue #90, Decision #66 / ADR-0020).
  * Generates configurable concurrent bursts of draw requests through the API Gateway,
+ * one request per pixel, like the web brush: a stroke of 81 pixels (9×9 brush) is 81
+ * requests of 1 pixel sent at once, not one request carrying 81 pixels.
  * measures throughput, latency percentiles (p50, p95, p99), error rates,
  * and outputs metrics to prove serverless scaling on Cloud Monitoring.
  */
@@ -10,6 +12,9 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+
+/** Pixels in the largest brush (9×9): the biggest burst one stroke can send. */
+export const MAX_BURST_SIZE = 81;
 
 /**
  * Parses command-line arguments into typed options.
@@ -21,7 +26,7 @@ export function parseArgs(argv) {
     concurrency: 10,
     totalRequests: 100,
     durationSeconds: undefined,
-    burstSize: 9,
+    burstSize: 81,
     delayMs: 20,
     token: undefined,
     dryRun: false,
@@ -39,7 +44,7 @@ export function parseArgs(argv) {
     } else if (arg === '-d' || arg === '--duration') {
       options.durationSeconds = parseInt(argv[++i] || '10', 10);
     } else if (arg === '-b' || arg === '--burst-size') {
-      options.burstSize = Math.min(20, Math.max(1, parseInt(argv[++i] || '9', 10)));
+      options.burstSize = Math.min(MAX_BURST_SIZE, Math.max(1, parseInt(argv[++i] || '81', 10)));
     } else if (arg === '--delay') {
       options.delayMs = parseInt(argv[++i] || '20', 10);
     } else if (arg === '--token') {
@@ -110,9 +115,9 @@ export function calculatePercentiles(latencies) {
 /**
  * Executes a simulated or live draw request.
  */
-async function sendDrawRequest(options, workerId, fetchFn) {
+async function sendDrawRequest(options, workerId, fetchFn, pixel) {
   const correlationId = `trace-load-${Date.now()}-${randomUUID().slice(0, 8)}`;
-  const pixels = generateDrawPayload(options.burstSize, workerId);
+  const pixels = [pixel];
   const start = performance.now();
 
   if (options.dryRun) {
@@ -179,14 +184,17 @@ export async function runLoadTest(options, fetchFn = globalThis.fetch) {
     ? startTime + options.durationSeconds * 1000
     : Infinity;
 
-  // Worker loop
+  // Worker loop: each iteration is one stroke, sent as one request per pixel, all at once.
   const runWorker = async (workerId) => {
     while (completedRequests < options.totalRequests && performance.now() < endTimeTarget) {
-      completedRequests++;
-      const metric = await sendDrawRequest(options, workerId, fetchFn);
-      metrics.push(metric);
-
-      statusCodes[metric.statusCode] = (statusCodes[metric.statusCode] || 0) + 1;
+      const strokeSize = Math.min(options.burstSize, options.totalRequests - completedRequests);
+      completedRequests += strokeSize;
+      const pixels = generateDrawPayload(strokeSize, workerId);
+      const strokeMetrics = await Promise.all(pixels.map((pixel) => sendDrawRequest(options, workerId, fetchFn, pixel)));
+      for (const metric of strokeMetrics) {
+        metrics.push(metric);
+        statusCodes[metric.statusCode] = (statusCodes[metric.statusCode] || 0) + 1;
+      }
 
       if (options.delayMs > 0) {
         await new Promise((resolve) => setTimeout(resolve, options.delayMs));
@@ -255,7 +263,7 @@ export function formatReport(summary) {
 Mode:                 ${mode}
 Target URL:           ${summary.options.targetUrl}
 Concurrency:          ${summary.options.concurrency} concurrent streams
-Burst Size:           ${summary.options.burstSize} pixels / stroke
+Burst Size:           ${summary.options.burstSize} pixels / stroke (1 request per pixel)
 Total Requests:       ${summary.totalRequests}
 Successful (202):     ${summary.successfulRequests} (${Math.round((summary.successfulRequests / (summary.totalRequests || 1)) * 100)}%)
 Rate Limited (429):   ${summary.rateLimitedRequests}

@@ -1,7 +1,7 @@
 locals {
   serverless_apis = [
     "cloudfunctions.googleapis.com",    # Cloud Run functions
-    "run.googleapis.com",               # the Cloud Run service behind each function
+    "run.googleapis.com",               # Cloud Run: the functions, the frontend and realtime services
     "cloudbuild.googleapis.com",        # builds the function source
     "artifactregistry.googleapis.com",  # stores the built images
     "storage.googleapis.com",           # source bucket
@@ -16,8 +16,7 @@ locals {
     "monitoring.googleapis.com",        # Cloud Monitoring
     "logging.googleapis.com",           # Cloud Logging
     "cloudtrace.googleapis.com",        # Cloud Trace (Issue #88)
-    "firebase.googleapis.com",          # Firebase project (Auth, Hosting)
-    "firebasehosting.googleapis.com",   # Firebase Hosting: the frontend's site and its releases (#168)
+    "firebase.googleapis.com",          # Firebase project (Authentication only)
     "identitytoolkit.googleapis.com",   # Firebase Authentication: custom tokens (ADR-0009)
     "iamcredentials.googleapis.com",    # signBlob: custom tokens and snapshot signed URLs, no key file
   ]

@@ -4,7 +4,7 @@
  *
  *   domain/    pure rules (viewport maths, brush, token bucket, palette, inspector text)
  *   render/    painting the grid and the minimap on a 2D canvas
- *   realtime/  Firestore listeners (chunks, config/system, own rate-limit bucket), mock for local dev
+ *   realtime/  stream from the realtime service (chunks, config/system, own rate-limit bucket), mock for local dev
  *   services/  API Gateway, Discord login, Firebase
  *   app/       behaviour: view, session, drawing, system state, canvas status
  *   ui/        DOM: elements, HUD, toasts, palette, toolbar, modals, inspector, input
@@ -294,7 +294,7 @@ refreshHud();
 if (provider instanceof DemoRealtimeProvider) mountDemo(provider, dom.sideStack);
 
 // UI clock only (no network): refills the token gauge and removes the pixels never confirmed.
-// The canvas itself is only updated by Firestore snapshots, never by polling.
+// The canvas itself is only updated by pushed chunk updates (realtime service stream), never by polling.
 window.setInterval(() => {
   refreshTokens();
   drawing.expire();

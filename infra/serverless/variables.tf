@@ -66,12 +66,34 @@ variable "admin_role_id" {
 
 variable "frontend_origin" {
   type        = string
-  description = "Origin of the web frontend (CORS, OAuth2 redirect). Empty: the default Firebase Hosting domain of the project."
+  description = "Origin of the web frontend (CORS, OAuth2 redirect). Empty: the URL of the frontend Cloud Run service."
   default     = ""
 }
 
 locals {
-  frontend_origin = var.frontend_origin != "" ? var.frontend_origin : "https://${var.project_id}.web.app"
+  frontend_origin = var.frontend_origin != "" ? var.frontend_origin : google_cloud_run_v2_service.frontend.uri
+}
+
+variable "frontend_max_instances" {
+  type        = number
+  description = "Maximum number of instances of the frontend Cloud Run service: a cost safeguard."
+  default     = 3
+
+  validation {
+    condition     = var.frontend_max_instances >= 1 && var.frontend_max_instances <= 10
+    error_message = "frontend_max_instances must be between 1 and 10."
+  }
+}
+
+variable "realtime_max_instances" {
+  type        = number
+  description = "Maximum number of instances of the realtime stream service (1000 streams each): a cost safeguard."
+  default     = 3
+
+  validation {
+    condition     = var.realtime_max_instances >= 1 && var.realtime_max_instances <= 10
+    error_message = "realtime_max_instances must be between 1 and 10."
+  }
 }
 
 variable "discord_proxy_max_instances" {

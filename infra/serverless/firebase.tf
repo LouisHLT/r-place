@@ -1,8 +1,9 @@
 # Firebase in the GCP project (ADR-0009): Authentication for the web users, and the web app whose
-# public configuration the frontend is built with, and the Hosting site that serves it (#168).
+# public configuration the frontend is built with. The frontend is served by Cloud Run, not Firebase
+# Hosting, and browsers do not read Firestore (ADR-0024, cloud_run_services.tf).
 #
 # Sign-in flow: Discord OAuth2 -> auth-callback mints a custom token for discord:<id> -> the browser
-# signs in with it -> its Firebase ID token is read by the Firestore rules and verified by API Gateway.
+# signs in with it -> its Firebase ID token is verified by API Gateway (/draw) and by the realtime service.
 # Firebase Auth has no sign-in provider enabled here: only auth-callback can create a session.
 
 resource "google_firebase_project" "this" {
@@ -20,7 +21,6 @@ resource "google_identity_platform_config" "this" {
   authorized_domains = distinct([
     "localhost",
     "${var.project_id}.firebaseapp.com",
-    "${var.project_id}.web.app",
     trimprefix(local.frontend_origin, "https://"),
   ])
 
@@ -42,16 +42,12 @@ data "google_firebase_web_app_config" "canvas" {
   web_app_id = google_firebase_web_app.canvas.app_id
 }
 
-# The project's default Hosting site (<project_id>.web.app), the origin in local.frontend_origin.
-# Firebase creates it with Hosting, so the provider adopts it when it already exists instead of
-# failing, and a destroy only forgets it (a default site cannot be deleted). Terraform owns the
-# site; the content is released by .github/workflows/frontend-deploy.yml after each apply.
-resource "google_firebase_hosting_site" "default" {
-  provider = google-beta
-  project  = var.project_id
-  site_id  = var.project_id
-  # Links the site to the web app, so the console shows which configuration the build uses.
-  app_id = google_firebase_web_app.canvas.app_id
+# The default Firebase Hosting site served the frontend until ADR-0024. A default site cannot be
+# deleted: Terraform only forgets it. Nothing is deployed to it any more.
+removed {
+  from = google_firebase_hosting_site.default
 
-  depends_on = [google_firebase_project.this]
+  lifecycle {
+    destroy = false
+  }
 }

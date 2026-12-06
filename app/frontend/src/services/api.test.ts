@@ -36,7 +36,7 @@ describe('Draw API Client & Distributed Tracing (Issue #76, #88)', () => {
 
   it('says the gateway was not reached when a 200 answers instead of the 202 of the proxy', async () => {
     const realFetch = globalThis.fetch;
-    // What Firebase Hosting answers to /api/draw: its SPA fallback, index.html with a 200.
+    // What a static host answers to /api/draw: its SPA fallback, index.html with a 200.
     globalThis.fetch = (async () => new Response('<!doctype html><html></html>', { status: 200, headers: { 'Content-Type': 'text/html' } })) as typeof fetch;
     try {
       const result = await new DrawApiClient('/api').submitDraw([{ x: 1, y: 1, color: '#000000' }], 'tok');
@@ -47,12 +47,42 @@ describe('Draw API Client & Distributed Tracing (Issue #76, #88)', () => {
       globalThis.fetch = realFetch;
     }
   });
+
+  it('sends a brush stroke as one request of 1 pixel per pixel, all at once (burst)', async () => {
+    const realFetch = globalThis.fetch;
+    const bodies: Array<{ pixels: unknown[] }> = [];
+    let inFlight = 0;
+    let maxInFlight = 0;
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      bodies.push(JSON.parse(String(init.body)));
+      const index = bodies.length;
+      inFlight++;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      await new Promise((r) => setTimeout(r, 5));
+      inFlight--;
+      // The 3rd pixel is refused by the proxy; the others are queued.
+      const status = index === 3 ? 429 : 202;
+      return new Response(JSON.stringify(status === 202 ? { status: 'accepted', eventId: 'e', correlationId: 'c', pixelCount: 1 } : { error: 'Rate limit reached.' }), { status });
+    }) as typeof fetch;
+    try {
+      const pixels = Array.from({ length: 81 }, (_, i) => ({ x: i % 9, y: Math.floor(i / 9), color: '#000000' }));
+      const { accepted, refused } = await new DrawApiClient('https://gw.example').submitPixels(pixels, 'tok');
+      assert.strictEqual(bodies.length, 81, 'a 9x9 brush is 81 requests');
+      assert.ok(bodies.every((b) => b.pixels.length === 1), 'each request carries exactly 1 pixel');
+      assert.strictEqual(maxInFlight, 81, 'all requests are in flight together');
+      assert.strictEqual(accepted.length, 80);
+      assert.strictEqual(refused.length, 1);
+      assert.match(refused[0]!.error, /Rate limit/);
+    } finally {
+      globalThis.fetch = realFetch;
+    }
+  });
 });
 
 describe('Vite build-time configuration', () => {
   // Vite inlines only the exact expression `import.meta.env`. Read through a variable that holds
   // import.meta, the configuration is undefined in the production bundle:
-  // that sent the draws to Hosting and disabled Firestore in v1.0.0.
+  // that sent the draws to the static host and disabled the backend in v1.0.0.
   it('no source file reads import.meta through an alias', async () => {
     const { readdirSync, readFileSync } = await import('node:fs');
     const { join } = await import('node:path');

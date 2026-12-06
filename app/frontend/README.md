@@ -32,7 +32,10 @@ VITE_DISCORD_CLIENT_ID=
 # Demo mode (.env.demo, `npm run dev:demo`): the cloud is simulated locally
 VITE_DEMO_MODE=
 
-# Firebase web configuration for the Firestore listeners. Omitted: in-memory MockRealtimeProvider
+# Realtime service (app/realtime, Cloud Run) streaming canvas updates. Omitted: in-memory MockRealtimeProvider
+VITE_REALTIME_URL=
+
+# Firebase web configuration (sign-in only, the browser never reads Firestore)
 VITE_FIREBASE_PROJECT_ID=teampasx-cloudnative-dev
 VITE_FIREBASE_API_KEY=
 VITE_FIREBASE_AUTH_DOMAIN=teampasx-cloudnative-dev.firebaseapp.com
@@ -53,7 +56,8 @@ app/frontend/
 ├── index.html            page skeleton; links src/styles/index.css and src/main.ts
 ├── vite.config.ts        build (dist/), Firebase SDK in its own chunk
 ├── tsconfig.json         strict TypeScript; tests compile to .test-build/ (not served)
-├── firebase.json         Firebase Hosting: dist/, SPA rewrite, cache headers
+├── Dockerfile            production image: Vite build served by nginx on port 8080 (Cloud Run)
+├── nginx.conf            SPA fallback, cache headers, /health
 ├── .env.example          build-time variables (above)
 ├── .env.demo             demo mode values (`npm run dev:demo`)
 └── src/
@@ -63,8 +67,9 @@ app/frontend/
     │                     pixel type, inspector text
     ├── render/           painting on a 2D canvas: canvas-renderer.ts (chunks, pending pixels,
     │                     grid), minimap.ts
-    ├── realtime/         Firestore listeners: realtime-manager.ts (visible chunks, system state,
-    │                     own rate-limit bucket), firestore-provider.ts, mock-provider.ts (local dev
+    ├── realtime/         live updates: realtime-manager.ts (visible chunks, system state,
+    │                     own rate-limit bucket), stream-provider.ts (SSE stream of the realtime
+    │                     service), mock-provider.ts (local dev
     │                     and tests), demo-provider.ts (demo mode: simulated worker, admin,
     │                     artwork), create-provider.ts (picks one)
     ├── services/         outside world: api.ts (POST /draw), auth.ts (Discord OAuth2),
@@ -79,7 +84,7 @@ app/frontend/
     ├── styles/           index.css imports one file per component: base (theme), tooltip, topbar,
     │                     tool-rail, color-bar, navigation, inspector, modals, toast,
     │                     canvas-overlay, demo, responsive, utilities
-    └── tests/            cross-cutting tests: integration, Firestore rules
+    └── tests/            cross-cutting tests: integration, Firestore rules (deny all)
 ```
 
 Dependencies go one way: `main` → `app` → `ui` / `render` / `realtime` / `services` → `domain`.
@@ -204,13 +209,15 @@ tap needs, and the 5px / 9px brushes and the zoom buttons go (pinch instead).
   capacity, so it is refused with an explanation instead of being truncated (#83).
 - **Pending pixels**: a stroke shows at once, half transparent, until a chunk snapshot carries it. The
   worker answers the browser nothing, so a stroke it refuses (rate limit, pause, error) is removed
-  after 20 s with a toast; a stroke the API refuses is removed at once and its tokens given back.
+  after 20 s with a toast; a pixel the API refuses is removed at once and its token given back.
+- **One request per pixel**: a stroke is sent as one `POST /draw` per pixel, all at once (9px brush:
+  81 requests of 1 pixel), so the server's rate limiter decides pixel by pixel.
 - **Admin events**, read from `config/system`: `/admin pause` blocks drawing and shows the banner,
   `/admin resume` lifts it, `/admin clear` empties the canvas (`clearAll()`) and the selection.
-- **No polling**: one Firestore `onSnapshot` listener per visible 64 × 64 chunk (400 at most) plus
-  `config/system` and the user's bucket; the client never writes to Firestore. A draw goes
-  `POST <gateway>/draw` → `web-draw-proxy` → Pub/Sub `pixel-draw-events` → `draw-worker` → Firestore
-  → listeners ([ADR-0008](../../docs/adr/0008-firestore-listeners-for-realtime.md)). The only timer
+- **No polling**: one Server-Sent Events stream from the realtime service for the visible 64 × 64
+  chunks (400 at most), `config/system` and the user's bucket; the browser never talks to Firestore.
+  A draw goes `POST <gateway>/draw` → `web-draw-proxy` → Pub/Sub `pixel-draw-events` → `draw-worker`
+  → Firestore → `realtime` → stream ([ADR-0024](../../docs/adr/0024-containers-on-cloud-run-no-firestore-in-the-browser.md)). The only timer
   is a UI clock (token gauge, pending expiry) with no network access.
 
 ## Tests
@@ -227,17 +234,20 @@ tap needs, and the 5px / 9px brushes and the zoom buttons go (pinch instead).
 - `render/minimap.test.ts`: minimap size and rendering of the view and the pixels;
 - `realtime/realtime-manager.test.ts`: visible chunks, listeners without polling, remote draws,
   full-chunk snapshots, stop / restart;
-- `services/api.test.ts`: draw client, errors, authorization header, `import.meta.env` read in one
-  piece;
+- `realtime/stream-provider.test.ts`: one stream for all chunks, replaced on viewport change,
+  closed when nothing is listened to, 401 reported as `permission-denied`;
+- `services/api.test.ts`: draw client, errors, authorization header, one request per pixel (burst),
+  `import.meta.env` read in one piece;
 - `services/auth.test.ts`: anti-CSRF state, Discord login, logout;
 - `app/canvas-status.test.ts`: which card or hint the canvas shows;
-- `tests/rules.test.ts`: `firestore.rules` (authenticated reads, own bucket only, no client write);
+- `tests/rules.test.ts`: `firestore.rules` denies every client read and write;
 - `tests/integration.test.ts`: draw, publish, listen and render end to end.
 
 ## Deployment
 
-Firebase Hosting, default site of each project (`https://<project>.web.app`), configured by
-`firebase.json`: `dist/` served, every path rewritten to `/index.html`, `/assets/**` cached one
-year (`immutable`), `/`, `/index.html` and extension-less routes `no-cache`. Each release (tag
-`vX.Y.Z`) builds and deploys it with the `frontend-deploy` workflow after the serverless stack is
-applied. See [docs/frontend.md](../../docs/frontend.md#9-build-and-deployment-issue-168).
+The `frontend` Cloud Run service of each project, running the image of `Dockerfile`: nginx serves
+`dist/` (`nginx.conf`: every unknown path falls back to `/index.html`, `/assets/*` cached one year
+`immutable`, the rest `no-cache`). Each release (tag `vX.Y.Z`) builds the image with the
+environment's `.env.production`, pushes it and deploys it with the `frontend-deploy` workflow after
+the serverless stack is applied. Locally: `docker build -t frontend . && docker run -p 8080:8080 frontend`.
+See [docs/frontend.md](../../docs/frontend.md#9-build-and-deployment-issue-168-adr-0024).

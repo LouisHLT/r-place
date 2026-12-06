@@ -1,17 +1,16 @@
 /**
- * Firebase App & Firestore Client Initialization.
- * Initializes Firebase JS SDK when configuration is available in environment variables.
- * Fulfills ADR-0008, ADR-0009 and Issue #81.
+ * Firebase App & Authentication Initialization.
+ * Initializes the Firebase JS SDK (Auth only) when configuration is available in environment variables.
+ * The browser does not use Firestore: canvas updates come from the realtime service (ADR-0024); the
+ * Firebase ID token authenticates the user to that service and to API Gateway (ADR-0009).
  */
 
 import { initializeApp, getApps, type FirebaseApp } from 'firebase/app';
-import { getFirestore, type Firestore } from 'firebase/firestore';
 import { getAuth, type Auth, signInWithCustomToken, signOut, onAuthStateChanged } from 'firebase/auth';
 import { DEMO_MODE, env } from '../config/env.js';
 
 export interface FirebaseInstance {
   app: FirebaseApp;
-  firestore: Firestore;
   auth: Auth;
 }
 
@@ -46,10 +45,9 @@ export function getFirebaseInstance(): FirebaseInstance | null {
 
   try {
     const app = getApps().length > 0 ? getApps()[0]! : initializeApp(config);
-    const firestore = getFirestore(app);
     const auth = getAuth(app);
 
-    cachedInstance = { app, firestore, auth };
+    cachedInstance = { app, auth };
     return cachedInstance;
   } catch (err) {
     console.warn('Failed to initialize Firebase SDK, falling back to local provider:', err);
@@ -97,7 +95,7 @@ export async function ensureFirebaseSession(discordUserId: string, customToken: 
   return authenticateFirebase(customToken);
 }
 
-/** True when the app reads and writes the real Firestore (a Firebase configuration was built in). */
+/** True when a Firebase configuration was built in: real sign-in, real backend. */
 export function isFirebaseEnabled(): boolean {
   return getFirebaseInstance() !== null;
 }

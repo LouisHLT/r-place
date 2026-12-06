@@ -6,10 +6,10 @@ This document describes the reactive web frontend for the collaborative pixel ca
 
 ## 1. Overview & Technology Stack
 
-- **Stack**: TypeScript in strict mode (NodeNext, zero `any`), Vite bundler, HTML5 Canvas 2D, Firebase JS SDK (Firestore, Auth). No UI framework ([ADR-0017](adr/0017-frontend-stack-and-rendering.md)).
-- **Location**: `app/frontend/`. Code layered by role under `src/`: `domain/` (pure rules), `render/` (2D canvas), `realtime/` (Firestore listeners), `services/` (API Gateway, Discord, Firebase), `app/` (behaviour), `ui/` (DOM), `styles/` (one CSS file per component), with `main.ts` only wiring them. The tree and the dependency direction are in [app/frontend/README.md](../app/frontend/README.md#code-layout).
+- **Stack**: TypeScript in strict mode (NodeNext, zero `any`), Vite bundler, HTML5 Canvas 2D, Firebase JS SDK (Auth only: the browser never reads Firestore, [ADR-0024](adr/0024-containers-on-cloud-run-no-firestore-in-the-browser.md)). No UI framework ([ADR-0017](adr/0017-frontend-stack-and-rendering.md)).
+- **Location**: `app/frontend/`. Code layered by role under `src/`: `domain/` (pure rules), `render/` (2D canvas), `realtime/` (stream from the realtime service), `services/` (API Gateway, Discord, Firebase), `app/` (behaviour), `ui/` (DOM), `styles/` (one CSS file per component), with `main.ts` only wiring them. The tree and the dependency direction are in [app/frontend/README.md](../app/frontend/README.md#code-layout).
 - **Styling**: all in `src/styles/`; the TypeScript only toggles classes and passes runtime values as CSS custom properties (`--swatch-color`, `--pixel-color`, `--progress`) or `data-cursor`.
-- **Hosting**: the default Firebase Hosting site of each environment (`https://<project>.web.app`), deployed by each release ([ADR-0009](adr/0009-firebase-hosting-and-discord-oauth.md), §9 below).
+- **Hosting**: the `frontend` Cloud Run service of each environment, an nginx container built from `app/frontend/Dockerfile` and released by each release ([ADR-0024](adr/0024-containers-on-cloud-run-no-firestore-in-the-browser.md), §9 below).
 - **Local development**: `npm run dev` serves it on `localhost:5173`.
 
 ---
@@ -40,10 +40,11 @@ This document describes the reactive web frontend for the collaborative pixel ca
 - **One Stroke Per Click, Applied on Release**:
   - A click or a tap applies the tool when the pointer is released without having moved more than 6 CSS pixels.
   - A pointer that moves further pans instead, and a second finger turns the gesture into a pinch, so a drag or a pinch never draws by accident and holding the button never draws in bursts.
-- **Stroke Larger Than Limit Explained, Not Cut**:
+- **One Request Per Pixel (burst)**:
+  - A stroke is sent as one `POST /draw` **per pixel**, each carrying 1 pixel, all at once (`DrawApiClient.submitPixels`): a 9px brush is a burst of 81 requests of 1 pixel, not one request of 81 pixels. This is what the gateway, the proxy, Pub/Sub and the worker's rate limiter see under load.
   - The budget is the worker's own bucket (`ratelimits/{userId}`, `domain/tokens.ts`): at most `limit` tokens (20 by default, or the `/admin ratelimit` override), refilled continuously at `limit` per minute, shared with the Discord `/draw`.
-  - A brush needing more pixels than the limit (5px: 25, 9px: 81 at the default 20) is drawn with a dashed outline in the brush selector, and the brush hint turns red.
-  - Such a stroke is refused with an explanatory toast (`Stroke exceeds max capacity (25 pixels requested, max capacity is 20 pixels). Reduce brush size (1px or 3px). The stroke is not truncated to preserve artwork integrity.`) rather than clipped. A stroke with too few tokens left says how many seconds to wait.
+  - The budget is not checked before sending: the server decides pixel by pixel. A brush needing more pixels than the budget (5px: 25, 9px: 81 at the default 20) is still drawn with a dashed outline in the brush selector and the brush hint turns red; the stroke is sent anyway with a warning toast (`Sending 81 pixels one by one with 20 left in your budget: the server applies what fits and refuses the rest.`). Pixels the proxy refuses are removed at once; pixels the worker drops are removed after the pending timeout (§4).
+  - Only a paused canvas or a user whose limit is 0 blocks the stroke before sending (`validateStrokeStart`).
   - **Deduplicated Error Toasts with Red Pulse**: Repeated errors re-trigger a red pulse (`toast-blink-red`) on the existing toast and shake the token gauge (`tokens-alert`) instead of stacking toasts.
 - **Canvas Pause State (Admin Override)**:
   - The client listens to `config/system`.
@@ -116,7 +117,7 @@ See the user guide in [app/frontend/README.md](../app/frontend/README.md).
 ```bash
 cd app/frontend
 
-# Install dependencies (Vite + TypeScript + Firebase SDK)
+# Install dependencies (Vite + TypeScript + Firebase Auth SDK)
 npm install
 
 # Run unit tests: compiled into .test-build/ (never served), then node --test
@@ -128,19 +129,22 @@ npm run dev
 # Same, with the cloud simulated (see app/frontend/README.md#demo-mode)
 npm run dev:demo
 
-# Type check, then build the production bundle (dist/, what Hosting serves)
+# Type check, then build the production bundle (dist/, what the frontend image serves)
 npm run build
+
+# The production image (nginx on port 8080), as the release builds it
+docker build -t frontend . && docker run -p 8080:8080 frontend
 ```
 
 ---
 
 ## 4. Real-time Updates & Event Subscriptions (Issue #81, C07 §3.3)
 
-In accordance with [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and module requirements:
-- **No Polling**: the canvas changes only through Firestore snapshots; there is no polling loop and no refresh button. The only timer (`main.ts`, every 500 ms) is a UI clock with no network access: it refills the token gauge and removes the pending pixels never confirmed.
+In accordance with [ADR-0024](adr/0024-containers-on-cloud-run-no-firestore-in-the-browser.md) (which replaces the browser-side listeners of [ADR-0008](adr/0008-firestore-listeners-for-realtime.md)) and module requirements:
+- **No Polling**: the canvas changes only through updates pushed by the realtime service (Server-Sent Events); there is no polling loop and no refresh button. The only timer (`main.ts`, every 500 ms) is a UI clock with no network access: it refills the token gauge and removes the pending pixels never confirmed.
 - **Viewport-Driven Chunk Subscriptions**:
   - The client computes which 64×64 chunks intersect the current viewport (`getVisibleChunkIds`).
-  - As the user pans and zooms, newly visible chunks are subscribed to (`onSnapshot`), and chunks leaving the viewport are unsubscribed.
+  - As the user pans and zooms, newly visible chunks are subscribed to and chunks leaving the viewport are unsubscribed; 150 ms after the last change the browser opens one new stream for the whole set and closes the old one (§7).
   - When zoomed far out, subscriptions are capped to the 400 chunks closest to the center (`MAX_VIEWPORT_CHUNKS`); a hint asks to zoom in to load the grey areas.
 - **Each Snapshot Is the Whole Chunk**:
   - A snapshot replaces its chunk in the `CanvasRenderer` (`replaceChunk`), so a pixel removed on the server disappears here too.
@@ -156,10 +160,10 @@ In accordance with [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and 
 
 ## 5. Web Draw Proxy & Client Rate Limiting (Issue #76, C07 §3.2)
 
-- **Asynchronous Pipeline**: The client never writes to Firestore. Each stroke is posted to `<VITE_API_GATEWAY_URL>/draw` (default `/api/draw`), which API Gateway forwards to `web-draw-proxy`.
+- **Asynchronous Pipeline**: The client never talks to Firestore. Each pixel of a stroke is posted to `<VITE_API_GATEWAY_URL>/draw` (default `/api/draw`), which API Gateway forwards to `web-draw-proxy`.
 - **Discord Login Required**: With a remote gateway, a stroke without a Firebase ID token is refused with `Sign in with Discord to draw.`
-- **Token Bucket HUD Indicator**: `N/limit` next to a coins icon, read live from the user's own `ratelimits/{userId}` document and computed with the worker's formula, so it is right after a reload or a Discord `/draw`; a progress bar shows the next token.
-- **Error Handling**: A stroke with too few tokens, a 429 or any error answer shows a toast. A 2xx other than 202 means the request did not reach the API Gateway (typically the Hosting SPA fallback serving `index.html`), and the toast says so.
+- **Token Bucket HUD Indicator**: `N/limit` next to a coins icon, pushed live from the user's own `ratelimits/{userId}` document by the realtime service and computed with the worker's formula, so it is right after a reload or a Discord `/draw`; a progress bar shows the next token.
+- **Error Handling**: A stroke with too few tokens, a 429 or any error answer shows a toast. A 2xx other than 202 means the request did not reach the API Gateway (typically the frontend's SPA fallback serving `index.html`), and the toast says so.
 - **Build-Time Configuration**: `import.meta.env` must be written as one expression (`(import.meta as …).env?.VITE_…`) for Vite to inline it. Read through a variable holding `import.meta`, it stays undefined in the bundle (#191).
 
 ---
@@ -176,66 +180,64 @@ In accordance with [ADR-0008](adr/0008-firestore-listeners-for-realtime.md) and 
   - Returns a Firebase **custom token** (valid 1 hour) for the UID `discord:<id>` with the claim `name` (username), signed through IAM signBlob.
 - **Client Propagation**:
   - The client signs in to Firebase Auth with `signInWithCustomToken` and gets an ID token that the SDK refreshes.
-  - That ID token is sent to the gateway (`Authorization: Bearer <ID token>`) on each draw, and the same Firebase session authorizes the Firestore listeners.
+  - That ID token is sent to the gateway (`Authorization: Bearer <ID token>`) on each draw, and to the realtime service when a stream is opened.
   - On reload, the session saved by the Firebase SDK is reused when it is the same Discord user (`ensureFirebaseSession`); the custom token is only used otherwise. If neither works (session gone, token older than 1 hour), the user is signed out with a toast asking to sign in again.
-- **Signed Out**: the rules refuse every read, so no listener is opened and a card asks to sign in with Discord to see the canvas; on sign-out the canvas is forgotten.
+- **Signed Out**: the realtime service refuses a stream without a valid ID token, so none is opened and a card asks to sign in with Discord to see the canvas; on sign-out the canvas is forgotten.
 - **Local Development**: Without `VITE_DISCORD_CLIENT_ID`, the login button signs in a simulated user (`DiscordUser#XXXX`).
 
 ---
 
-## 7. Native Firebase Client SDK & No-Polling Architecture (Issue #81, ADR-0008)
+## 7. Realtime Stream Provider & No-Polling Architecture (Issue #81, ADR-0024)
 
-- **Native Real-time Provider (`FirestoreRealtimeProvider`)**:
-  - Uses the Firebase JS SDK (`firebase/firestore`, `firebase/auth`).
-  - Opens `onSnapshot(doc(firestore, 'chunks', chunkId))` for each visible chunk, and detaches chunks leaving the viewport.
-  - Subscribes to `config/system` to react to admin pause, resume and clear.
-  - Listens to the user's own `ratelimits/{discord id}` document for the drawing budget.
-  - The rules only serve signed-in users, so the listeners are opened as soon as Firebase has a user and closed on sign-out (`app/session.ts`: `onFirebaseUserChange`, then `RealtimeManager.restart` / `stop`).
+- **`StreamRealtimeProvider`** (`realtime/stream-provider.ts`):
+  - Holds one stream `GET <VITE_REALTIME_URL>/stream?chunks=<ids>` with `Authorization: Bearer <Firebase ID token>`, read with `fetch` (EventSource cannot send that header).
+  - Events: `chunk` (full state of one listened chunk, as before), `system` (`config/system`: pause, resume, clear), `ratelimit` (the user's own bucket; the service picks it from the token, never from the request).
+  - The RealtimeManager still subscribes chunk by chunk; the provider gathers the subscriptions and replaces the stream 150 ms after the last change. With nothing listened to (signed out), no stream is open.
+  - A dropped stream (Cloud Run's 60 min timeout, a deployment, the network) is opened again after 1 s, then 2 s, … up to 30 s. A refused one (401) is reported as `permission-denied`, and opened again on the next sign-in (`app/session.ts`: `onFirebaseUserChange`, then `RealtimeManager.restart` / `stop`).
+- **The realtime service** (`app/realtime`, Cloud Run): verifies the ID token, then keeps one Firestore listener per document per instance, shared by every stream, with the last value cached. See [serverless.md](serverless.md) and [ADR-0024](adr/0024-containers-on-cloud-run-no-firestore-in-the-browser.md).
 - **Fallback**:
-  - `createRealtimeProvider()` (`realtime/create-provider.ts`) checks whether `VITE_FIREBASE_PROJECT_ID` is set.
+  - `createRealtimeProvider()` (`realtime/create-provider.ts`) uses the stream when both `VITE_FIREBASE_PROJECT_ID` and `VITE_REALTIME_URL` are set.
   - If not (local dev, tests), it falls back to the in-memory `MockRealtimeProvider` (`realtime/mock-provider.ts`).
 
 ---
 
-## 8. Firestore Security Rules & Firebase Hosting (Issues #78, #84, ADR-0008, ADR-0009)
+## 8. Firestore Security Rules & Static Serving (Issues #78, #84, ADR-0024)
 
 - **Firestore Security Policy (`infra/serverless/firestore.rules`)**:
-  - **Default Deny**: `match /{document=**} { allow read, write: if false; }`.
-  - **Read Only for Authenticated Users**: `match /chunks/{chunkId}` (and its `deltas` subcollection) and `match /config/{docId}` require `request.auth != null`.
-  - **No Client Writes**: every client write is rejected (`write: if false`). Pixel updates go through API Gateway ➔ Web Draw Proxy ➔ Pub/Sub ➔ Worker.
-  - **Own Rate Limit Only**: `match /ratelimits/{userId}` lets a signed-in user read only their own bucket (`request.auth.uid == 'discord:' + userId`) and rejects every client write (only the worker writes, through the Admin SDK).
-- **Firebase Hosting Configuration (`app/frontend/firebase.json`)**:
-  - Serves static assets from `app/frontend/dist`.
-  - Single-page application URL rewrites: `**` rewrites to `/index.html`.
-  - Cache-Control headers: Immutable 1-year cache on the hashed Vite assets (`/assets/**`: `public, max-age=31536000, immutable`), and `no-cache` on `/`, `/index.html` and extension-less routes, so a release is visible at the next visit.
-  - It only configures Hosting: the Firestore rules are released by Terraform (`infra/serverless/firestore_rules.tf`), never by `firebase deploy`.
+  - **Deny everything to clients**: `match /{document=**} { allow read, write: if false; }` and no other rule. The browser has no Firestore access at all; server-side identities use IAM (`draw-worker` writes, `realtime` reads).
+- **nginx Configuration (`app/frontend/nginx.conf`)**, same behaviour as the former `firebase.json`:
+  - Serves the Vite `dist/` on port 8080, as a non-root user (`nginx-unprivileged`).
+  - Single-page application fallback: every unknown path serves `/index.html`.
+  - Cache-Control: immutable 1-year cache on the hashed Vite assets (`/assets/*`), `no-cache` on everything else, so a release is visible on the next load.
+  - `/health` answers `ok` (Cloud Run startup probe).
 
 ---
 
-## 9. Build and Deployment (Issue #168)
+## 9. Build and Deployment (Issue #168, ADR-0024)
 
 The frontend is released with the infrastructure, by the same tag `vX.Y.Z` (see [ci.md](ci.md#releasing)):
 
-1. **The site is Terraform's.** `infra/serverless/firebase.tf` manages the project's default Hosting
-   site (`google_firebase_hosting_site.default`, `site_id` = project ID, so `https://<project>.web.app`,
-   which is `frontend_origin`). Firebase may already have created it: the provider then adopts it
-   instead of failing, and a destroy only forgets it, because a default site cannot be deleted.
-2. **The content is the pipeline's.** After `serverless` is applied in an environment, the reusable
+1. **The services are Terraform's.** `infra/serverless/cloud_run_services.tf` manages the `frontend`
+   and `realtime` Cloud Run services (identity, scaling, environment, public access) and the
+   `services` Artifact Registry repository. A first apply starts them on Google's placeholder image;
+   after that Terraform ignores the image. `frontend_origin` is the URL of the `frontend` service.
+2. **The images are the pipeline's.** After `serverless` is applied in an environment, the reusable
    workflow `.github/workflows/frontend-deploy.yml` runs two jobs:
-   - *build frontend for {env}*: `npm ci` first, so no npm lifecycle script sees any credential;
-     then it authenticates as the read-only plan account (Workload Identity, no key) and runs
-     `terraform init` on `infra/serverless`, only to read outputs; it writes
-     `app/frontend/.env.production` from `terraform output -json frontend_build_env` (gateway URL,
-     Firebase web configuration, Discord client ID: public values that Vite inlines), runs
-     `npm run build` and uploads `dist/` as an artifact;
-   - *deploy frontend to {env}*: runs in the GitHub environment `{env}`, downloads `dist/`,
-     authenticates as that environment's apply account (it holds `roles/firebase.admin`), and
-     `firebase-tools` (pinned version) runs
-     `deploy --only hosting --project <project_id> --non-interactive`.
-3. **Order.** dev: foundation → serverless → frontend; prd starts only once the dev frontend is
-   deployed. The build always uses the outputs of the apply that just ran, so the bundle and the
-   gateway it calls cannot drift apart.
+   - *read the {env} configuration*: authenticates as the read-only plan account (Workload
+     Identity, no key), runs `terraform init` on `infra/serverless` only to read outputs, and writes
+     `.env.production` from `terraform output -json frontend_build_env` (gateway URL, realtime URL,
+     Firebase web configuration, Discord client ID: public values that Vite inlines);
+   - *deploy containers to {env}*: runs in the GitHub environment `{env}`; builds
+     `app/frontend/Dockerfile` (with that `.env.production`) and `app/realtime/Dockerfile` **before**
+     authenticating, so no npm script sees a credential; then authenticates as the apply account,
+     pushes both images tagged with the commit SHA, and runs `gcloud run deploy --image` for each.
+3. **Order.** dev: foundation → serverless → containers; prd starts only once dev is deployed. The
+   build always uses the outputs of the apply that just ran, so the bundle and the URLs it calls
+   cannot drift apart.
 
-Nothing is configured by hand for it. To replay a deployment, re-run the failed `frontend-*` job of
-the release. To roll back without a release, the Firebase console (*Hosting → Release history →
-Rollback*) restores a previous version; the next release overwrites it.
+Nothing is configured by hand, except once per environment: register the frontend URL
+(`terraform output frontend_origin`) as an OAuth2 redirect in the Discord developer portal. To replay
+a deployment, re-run the failed job of the release. To roll back without a release, send traffic to a
+previous revision (`gcloud run services update-traffic frontend --to-revisions=<rev>=100`); the next
+release replaces it.
+

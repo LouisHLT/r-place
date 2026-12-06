@@ -2,12 +2,17 @@
  * One stroke, from the click to the server:
  * 1. checks: inside the grid, online, signed in, not paused, enough tokens;
  * 2. shown at once as pending (half transparent), tokens spent;
- * 3. posted to the Web Draw Proxy -> Pub/Sub -> worker. A 202 only means "queued": the worker answers
- *    the browser nothing, so the pixel stays pending until a chunk snapshot carries it;
- * 4. refused by the API: removed at once, tokens given back. Never confirmed: removed by `expire`.
+ * 3. posted to the Web Draw Proxy -> Pub/Sub -> worker, ONE REQUEST PER PIXEL, all at once: a 9×9
+ *    brush is a burst of 81 requests of 1 pixel. A 202 only means "queued": the worker answers the
+ *    browser nothing, so the pixel stays pending until a chunk update carries it;
+ * 4. a pixel refused by the API: removed at once, its token given back. A pixel the worker's rate
+ *    limiter drops (budget spent) is never confirmed: removed by `expire`.
+ *
+ * The budget is not checked before sending: the server's rate limiter decides, pixel by pixel, so a
+ * stroke bigger than the budget is partly applied and the rest is reported as refused.
  */
 
-import { getBrushPixels, validateBrushStroke, type BrushSize } from '../domain/brush.js';
+import { getBrushPixels, validateStrokeStart, type BrushSize } from '../domain/brush.js';
 import { CANVAS_SIZE } from '../domain/viewport.js';
 import { drawApiClient } from '../services/api.js';
 import type { CanvasRenderer } from '../render/canvas-renderer.js';
@@ -66,13 +71,7 @@ export class Drawing {
     }
 
     const now = Date.now();
-    const validation = validateBrushStroke(
-      batch.length,
-      session.availableTokens(now),
-      session.limit(),
-      this.ctx.isPaused(),
-      session.secondsUntil(batch.length, now)
-    );
+    const validation = validateStrokeStart(session.limit(), this.ctx.isPaused());
     if (!validation.allowed) {
       toast(validation.message || 'Unable to perform action.', 'error');
       return;
@@ -85,23 +84,31 @@ export class Drawing {
       return;
     }
 
+    const available = Math.max(0, Math.floor(session.availableTokens(now)));
+    if (batch.length > available) {
+      toast(
+        `Sending ${batch.length} pixels one by one with ${available} left in your budget: the server applies what fits and refuses the rest.`,
+        'warning'
+      );
+    }
+
     const author = session.username();
-    session.spend(batch.length, now);
+    session.spend(Math.min(batch.length, available), now);
     renderer.addPending(batch, author, now);
     this.ctx.requestRender();
 
     // Local in-memory provider only (no Firebase): echoes the draw like the worker would.
     void realtime.publishDraw(batch, author);
 
-    const result = await drawApiClient.submitDraw(batch, token ?? undefined);
-    if ('error' in result && result.error) {
-      renderer.dropPending(batch);
-      session.refund(batch.length);
+    const { accepted, refused } = await drawApiClient.submitPixels(batch, token ?? undefined);
+    if (refused.length > 0) {
+      renderer.dropPending(refused.map((r) => r.pixel));
+      session.refund(refused.length);
       this.ctx.requestRender();
-      toast(result.error, 'error');
-      return;
+      const what = refused.length === batch.length ? 'The stroke was refused' : `${refused.length} of ${batch.length} pixels were refused`;
+      toast(`${what}: ${refused[0]!.error}`, 'error');
     }
-    this.ctx.onSent(color, batch.length);
+    if (accepted.length > 0) this.ctx.onSent(color, accepted.length);
   }
 
   /** Removes the pixels the server never applied, and says so. */

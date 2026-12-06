@@ -1,6 +1,6 @@
 # ADR-0008 — Real-time updates through Firestore listeners
 
-- **Status**: Accepted
+- **Status**: Accepted, client-side listeners superseded by [ADR-0024](0024-containers-on-cloud-run-no-firestore-in-the-browser.md)
 - **Date**: 2026-10-22
 - **Deciders**: project owner; team approval through the review of the pull request that adds this ADR
 - **Supersedes**: none
@@ -49,3 +49,10 @@ Option 1 is implemented, without the delta collection or the CDN tiles. The work
 delta. The delta helper (`app/common/src/deltas.ts`) and a read rule on
 `chunks/{chunkId}/deltas/{deltaId}` exist, but nothing writes deltas and no TTL policy is deployed.
 The rules are in `infra/serverless/firestore.rules`.
+
+## Update 2026-12-06
+
+Superseded for the browser by [ADR-0024](0024-containers-on-cloud-run-no-firestore-in-the-browser.md):
+the fallback above (option 2) is now in place. The `realtime` Cloud Run service listens to Firestore
+on the server and streams the chunks, `config/system` and the user's bucket to the browser over
+Server-Sent Events. The browser no longer reads Firestore, and the rules deny every client.

@@ -1,0 +1,46 @@
+name: containers-ci
+
+# Checks the Cloud Run container services on pull requests (ADR-0024): the realtime service compiles
+# and passes its tests, and both Dockerfiles build. Nothing is pushed; the release does that
+# (frontend-deploy).
+on:
+  pull_request:
+    paths:
+      - 'app/realtime/**'
+      - 'app/frontend/Dockerfile'
+      - 'app/frontend/nginx.conf'
+      - 'app/frontend/.dockerignore'
+      - 'app/frontend/package*.json'
+      - '.github/workflows/containers-ci.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  realtime-test:
+    name: test realtime
+    runs-on: ${{ vars.RUNNER_LABEL || 'ubuntu-latest' }}
+    defaults:
+      run:
+        working-directory: app/realtime
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: app/realtime/package-lock.json
+      - run: npm ci
+      - run: npm test
+
+  docker-build:
+    name: docker build (${{ matrix.service }})
+    # Needs a Docker daemon: GitHub-hosted runner.
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [frontend, realtime]
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t "${{ matrix.service }}:ci" "app/${{ matrix.service }}"

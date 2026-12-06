@@ -1,0 +1,24 @@
+{
+  "name": "realtime",
+  "version": "1.0.0",
+  "description": "Realtime stream service: pushes chunk, system and rate-limit updates to browsers over Server-Sent Events, so no browser reads Firestore. Runs as a container on Cloud Run (ADR-0024).",
+  "main": "dist/index.js",
+  "type": "module",
+  "private": true,
+  "engines": {
+    "node": "22"
+  },
+  "scripts": {
+    "build": "node ./node_modules/typescript/bin/tsc",
+    "test": "node ./node_modules/typescript/bin/tsc && node --test \"dist/**/*.test.js\"",
+    "start": "node dist/index.js"
+  },
+  "dependencies": {
+    "@google-cloud/firestore": "^7.11.6",
+    "google-auth-library": "^9.15.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.7.0"
+  }
+}
