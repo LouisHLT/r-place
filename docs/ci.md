@@ -16,7 +16,8 @@ The choices are in [ADR-0012](adr/0012-terraform-pipelines.md); the identities a
 | `terraform-deploy` | a tag `vMAJOR.MINOR.PATCH` is pushed | `github-apply` | Checks the tag is on `main`, applies `foundation` then `serverless` and deploys the frontend to **dev**, then, after a reviewer approves, does the same in **prd** |
 | `terraform-destroy` | started by hand (*Run workflow*) | `github-apply` | Destroys `serverless` then `foundation` of one environment, after a confirmation |
 | `terraform-run` | called by the two above | `github-apply` | Plans, then applies the saved plan, for the stack it is given. Not started by hand |
-| `frontend-deploy` | called by `terraform-deploy` | `github-plan` to read the outputs, `github-apply` to deploy | Reads `frontend_build_env` from the serverless state, builds `app/frontend` and deploys it to Firebase Hosting with a pinned `firebase-tools`. Not started by hand ([frontend.md](frontend.md#9-build-and-deployment-issue-168)) |
+| `frontend-deploy` | called by `terraform-deploy` | `github-plan` to read the outputs, `github-apply` to deploy | Reads `frontend_build_env` and `container_deploy` from the serverless state, builds the `frontend` and `realtime` images from their Dockerfile, pushes them to Artifact Registry `services` and runs `gcloud run deploy --image`. Not started by hand ([frontend.md](frontend.md#9-build-and-deployment-issue-168-adr-0024)) |
+| `containers-ci` | a pull request touching `app/realtime/**` or the frontend Dockerfile | none (no cloud access) | Tests `app/realtime` and builds both Dockerfiles; pushes nothing |
 | `frontend-ci` | a pull request changes `app/frontend/**` or a frontend workflow | none (no cloud access) | `npm ci`, `npm test`, `npm run build` |
 | `functions-ci` | a pull request changes `app/functions/**` or this workflow | none (no cloud access) | `npm ci`, `npm run build` (strict TypeScript) and the tests if the function has any, for each function |
 | `auth-check` | a pull request changes `infra/access/**` or this workflow, or by hand | both | Proves the keyless authentication behaves as designed (see below) |
@@ -95,8 +96,8 @@ git push origin v0.1.0
 2. `foundation-dev`, then `serverless-dev`, each plan and apply **that saved plan** to dev. The jobs
    are in the GitHub environment `dev`, which is what allows them to use the `github-apply` account
    of dev.
-3. `frontend-dev` builds the frontend with the outputs of the serverless stack just applied and
-   deploys it to the default Firebase Hosting site of dev (`https://<project>.web.app`).
+3. `frontend-dev` builds the `frontend` image with the outputs of the serverless stack just applied,
+   and the `realtime` image, and deploys both on Cloud Run in dev (`terraform output frontend_url`).
 4. The prd jobs start only if all of dev succeeded, frontend included, and do the same in the
    environment `prd`: `foundation-prd`, `serverless-prd`, then `frontend-prd`. The environment `prd`
    requires a reviewer, so they wait until a team member approves them in *Review deployments*.
@@ -203,7 +204,8 @@ deploy to dev, and prd still needs a reviewer.
 | `tflint` reports a rule | A real finding | Fix it, or discuss disabling the rule in `.tflint.hcl` in the pull request |
 | `check-tag` fails | The tag is not on `main` | Delete the tag, merge the change to `main`, tag again |
 | `frontend_build_env has no VITE_FIREBASE_PROJECT_ID` in `frontend-*` | The serverless state has no such output yet | Check that the `serverless-*` job of the same release applied, then re-run the failed job |
-| `firebase deploy` says `403` or `Hosting API has not been used` | `firebasehosting.googleapis.com` is not enabled, or the apply account lacks `roles/firebase.admin` | The serverless stack enables the API and the access stack grants the role; check both have been applied |
+| `docker push` or `gcloud run deploy` says `403` | The apply account lacks `roles/artifactregistry.admin`, `roles/run.admin` or `roles/iam.serviceAccountUser` | The access stack grants them (`apply_project_roles`); check it has been applied |
+| `gcloud run deploy` says the service does not exist | The serverless stack was not applied since ADR-0024 | Apply `serverless` first: it creates the `frontend` and `realtime` services |
 
 ## Rebuilding this elsewhere
 

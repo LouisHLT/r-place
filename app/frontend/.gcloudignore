@@ -1,0 +1,10 @@
+# Files sent to Cloud Build by `gcloud builds submit` (same list as .dockerignore). Unlike git, this
+# keeps .env.production: the release writes it from the Terraform outputs before building.
+.gcloudignore
+node_modules/
+dist/
+.test-build/
+.env
+.env.local
+.env.demo
+*.log

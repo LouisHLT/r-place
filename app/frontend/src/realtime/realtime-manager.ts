@@ -63,7 +63,7 @@ export interface RealtimeSubscriptionProvider {
 /**
  * Computes all chunk IDs (e.g. 'chunk_2_5') intersecting the current viewport.
  * If the viewport covers more than maxLimit chunks (e.g. at 10% zoom), it prioritizes
- * chunks closest to the center to prevent flooding Firestore listeners.
+ * chunks closest to the center to keep each stream bounded.
  */
 export function getVisibleChunkIds(viewport: ViewportState, maxLimit = MAX_VIEWPORT_CHUNKS): string[] {
   const bounds = getVisibleWorldBounds(viewport);
@@ -135,7 +135,7 @@ export class RealtimeManager {
     this.onSubscriptionsChanged = onSubscriptionsChanged;
   }
 
-  /** Called when a chunk listener fails (for example refused by the Firestore rules). */
+  /** Called when a chunk listener fails (for example refused by the realtime service: not signed in). */
   public onListenerError(callback: ListenerErrorCallback): void {
     this.listenerErrorCallback = callback;
   }
@@ -250,7 +250,7 @@ export class RealtimeManager {
   /**
    * Re-opens every listener: the visible chunks and the system state.
    *
-   * The Firestore rules only let a signed-in user read. Listeners opened before the sign-in (page
+   * The realtime service only streams to a signed-in user. Listeners opened before the sign-in (page
    * load, session still being restored) are refused, and a refused listener stops for good: they must
    * be opened again once the user is signed in, or the canvas never updates in real time.
    */

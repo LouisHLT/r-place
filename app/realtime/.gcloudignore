@@ -1,0 +1,5 @@
+# Files sent to Cloud Build by `gcloud builds submit` (same list as .dockerignore).
+.gcloudignore
+node_modules/
+dist/
+*.log

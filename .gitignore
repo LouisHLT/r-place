@@ -8,7 +8,7 @@ crash.*.log
 # Node
 node_modules/
 dist/
-# Compiled frontend tests (app/frontend: npm test), kept out of dist/, which is what Hosting serves
+# Compiled frontend tests (app/frontend: npm test), kept out of dist/, which is what the frontend image serves
 .test-build/
 tests/load/*-report.json
 load-report.json

@@ -27,7 +27,7 @@ terraform-deploy*) before relying on it.
 | Access stack | applied by hand (see below) | applied by hand (see below) |
 | Foundation stack | `v1.2.0`, applied 2026-12-02 | `v1.2.0`, applied 2026-12-02 |
 | Serverless stack | `v1.2.0`, applied 2026-12-02 | `v1.2.0`, applied 2026-12-02 |
-| Frontend (Firebase Hosting) | `v1.2.0`, deployed 2026-12-02 | `v1.2.0`, deployed 2026-12-02 |
+| Frontend (Firebase Hosting until v1.2.0, Cloud Run `frontend` + `realtime` after ADR-0024) | `v1.2.0`, deployed 2026-12-02 | `v1.2.0`, deployed 2026-12-02 |
 
 A release applies dev first, then waits for the approval of the `prd` environment before it applies
 prd. Both environments run the same version.
@@ -95,7 +95,7 @@ reference is [serverless.md](serverless.md). Each project holds: API Gateway (`g
 `draw-worker`, `snapshot-notifier`, `auth-callback`) with one runtime service account each, the
 Pub/Sub topics `pixel-draw-events` and `snapshot-ready` with their dead-letter topics, Firestore
 and its rules, the private snapshot bucket, the secrets of the functions, Firebase (project, web app,
-Authentication, Hosting site), Artifact Registry `functions`, the application dashboard and alerts.
+Authentication), the Cloud Run services `frontend` and `realtime`, Artifact Registry `functions` and `services`, the application dashboard and alerts.
 Both environments hold the same resources.
 
 ### Access stack, in both projects

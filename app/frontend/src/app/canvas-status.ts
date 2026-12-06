@@ -1,6 +1,6 @@
 /**
  * What the canvas area shows on top of the grid. Pure: decided from the state, drawn by ui/hud.ts.
- * - signed out (real Firestore only): the canvas cannot be read, ask to sign in;
+ * - signed out (real backend only): the canvas cannot be read, ask to sign in;
  * - signed in but the Firebase session is not ready yet: "connecting";
  * - listeners refused: the session is no longer accepted, ask to sign in again;
  * - nothing of the visible area loaded yet: "loading" (grey chunks are areas still loading);

@@ -12,8 +12,10 @@ differ, such as the network ranges (ADR-0004, ADR-0013).
 This page describes `main` plus the three pull requests merged for the final delivery:
 
 - #176: discord-proxy defers and publishes; one span per function in Cloud Trace;
-- #177: frontend on Firebase Hosting, deployed by the release;
-- #178: snapshot-notifier, plus the Artifact Registry repository `functions`.
+- #177: frontend deployed by the release (Firebase Hosting then, Cloud Run since ADR-0024);
+- #178: snapshot-notifier, plus the Artifact Registry repository `functions`;
+- ADR-0024: frontend and realtime as containers on Cloud Run; the browser no longer reads
+  Firestore, and a brush stroke is sent as one request per pixel.
 
 ## The diagram
 
@@ -62,7 +64,8 @@ flowchart LR
     end
 
     subgraph SRV["Serverless stack"]
-      hosting["Firebase Hosting<br/>https://{project}.web.app"]
+      hosting["Cloud Run frontend<br/>nginx container, SA run-frontend"]
+      rt["Cloud Run realtime<br/>SSE, SA run-realtime"]
       fbauth["Firebase Authentication"]
       gw["API Gateway canvas-gw"]
       smS["Secret Manager<br/>discord-public-key, discord-client-secret"]
@@ -92,7 +95,7 @@ flowchart LR
   wif -.-> plan
   wif -.-> apply
   apply -->|"terraform apply"| FOUND
-  apply -->|"terraform apply, then firebase deploy"| SRV
+  apply -->|"terraform apply, then docker push + gcloud run deploy"| SRV
   apply --> state
   arc <-->|"HTTPS via Cloud NAT"| gh
   arc --> runners
@@ -114,7 +117,7 @@ flowchart LR
   ac -->|"OAuth2 code exchange"| discord
   ac -.->|"custom token (signBlob)"| fbauth
   user -->|"signInWithCustomToken"| fbauth
-  user -->|"POST /draw + Firebase ID token"| gw
+  user -->|"POST /draw (1 pixel each) + Firebase ID token"| gw
   gw --> wdp
   wdp -->|"publish pixel.draw (gRPC)"| topic
 
@@ -123,7 +126,8 @@ flowchart LR
   topic -.->|"5 failed deliveries"| dlq
   worker -->|"transactions (gRPC)"| fs
   worker -->|"edit deferred reply (HTTPS)"| discord
-  fs ==>|"onSnapshot listeners (WebChannel)"| user
+  fs ==>|"server-side listeners (gRPC)"| rt
+  rt ==>|"GET /stream, SSE + Firebase ID token"| user
 
   %% ---------- snapshot ----------
   worker -->|"upload PNG + interaction metadata"| snap
@@ -158,11 +162,12 @@ this order: `check-tag`, `foundation-dev`, `serverless-dev`, `frontend-dev`, the
 
 Each apply or deploy job runs in the GitHub environment `dev` or `prd`, which is the only way to
 impersonate **github-apply**. The `prd` environment has required reviewers (the three members), so
-prd starts only after an approval. `frontend-deploy.yml` has two jobs. *build frontend for {env}*
-runs `npm ci`, then authenticates as **github-plan** only to read the Terraform output
-`frontend_build_env`, and builds `app/frontend`. *deploy frontend to {env}* runs in the environment
-and deploys that build with `firebase deploy --only hosting` (firebase-tools 15.36.0) as
-**github-apply**, with the same keyless credentials. The access stack is applied by hand by
+prd starts only after an approval. `frontend-deploy.yml` has two jobs. *read the {env}
+configuration* authenticates as **github-plan** only to read the Terraform outputs
+`frontend_build_env` and `container_deploy`. *deploy containers to {env}* runs in the environment,
+builds the `frontend` and `realtime` images from their Dockerfile before authenticating, then, as
+**github-apply** with the same keyless credentials, pushes them to Artifact Registry `services` and
+runs `gcloud run deploy --image` for each (ADR-0024). The access stack is applied by hand by
 an Owner, because the pipeline runs with its identities ([ci.md](ci.md), ADR-0011, ADR-0012).
 
 No key is stored in GitHub. The job presents its GitHub OIDC token to the workload identity pool
@@ -208,9 +213,8 @@ users `ADMIN_USER_IDS`, or `config/system.admins` (ADR-0019).
 
 ### 4. Web sign-in and drawing
 
-1. The browser loads the static bundle from the Firebase Hosting default site
-   (`https://{project}.web.app`, `google_firebase_hosting_site.default`, config
-   `app/frontend/firebase.json`).
+1. The browser loads the static bundle from the `frontend` Cloud Run service (nginx container,
+   `app/frontend/Dockerfile`, `app/frontend/nginx.conf`, `google_cloud_run_v2_service.frontend`).
 2. *Login with Discord* redirects to Discord OAuth2 (scope `identify`) with an anti-CSRF `state`.
    Discord sends the browser back to the frontend origin with a `code`.
 3. The browser posts `code` and `state` to `POST /auth/discord/callback`. `auth-callback` reads
@@ -219,7 +223,8 @@ users `ADMIN_USER_IDS`, or `config/system.admins` (ADR-0019).
    signs that token through IAM signBlob with its own identity, so no key file exists.
 4. The browser calls `signInWithCustomToken` and gets a Firebase **ID token**, which the SDK
    refreshes.
-5. A click or a brush stroke sends `POST /draw` with `Authorization: Bearer <ID token>`. The gateway
+5. A click or a brush stroke sends one `POST /draw` **per pixel**, all at once (a 9×9 brush is 81
+   requests of 1 pixel), each with `Authorization: Bearer <ID token>`. The gateway
    checks the token (issuer `securetoken.google.com/{project}`, audience `{project}`, signature,
    expiry). It forwards the claims in `X-Apigateway-Api-Userinfo`.
 6. `web-draw-proxy` accepts only `discord:<digits>` users. It validates the batch (at most 100
@@ -245,11 +250,14 @@ Pub/Sub buffers the rest.
 
 ### 6. Real time
 
-The frontend opens one Firestore `onSnapshot` listener per visible chunk, plus one on
-`config/system`, and drops the listeners of chunks that leave the viewport. The Web SDK keeps them
-on a WebChannel stream over HTTPS, so the client never polls. A pixel written by the worker reaches
-every open browser, whether it was drawn from the web or from Discord. The Firestore rules allow a
-signed-in user to read `chunks` and `config`, and forbid every client write (ADR-0007, ADR-0008).
+The browser does not read Firestore (ADR-0024). It opens one Server-Sent Events stream to the
+`realtime` Cloud Run service, `GET /stream?chunks=<visible chunks>` with its Firebase ID token, and
+replaces it when the viewport changes. `realtime` verifies the token, keeps one Firestore listener
+per document per instance (shared by all streams, last value cached), and sends `chunk`, `system`
+(`config/system`) and the caller's own `ratelimit` events. The client never polls. A pixel written by
+the worker reaches every open browser, whether it was drawn from the web or from Discord. The
+Firestore rules deny every client read and write; only service accounts reach the database
+(`draw-worker` writes, `realtime` reads with `roles/datastore.viewer`) (ADR-0007, ADR-0024).
 
 ### 7. Snapshot
 
@@ -340,7 +348,8 @@ boundary and how to prove it.
 | Firestore and rules | `google_firestore_database.canvas`, `google_firebaserules_ruleset.firestore` | `infra/serverless/firestore.tf`, `firestore_rules.tf`, `firestore.rules` |
 | Snapshots bucket | `google_storage_bucket.snapshots` | `infra/serverless/bucket_snapshots.tf` |
 | Secrets | `google_secret_manager_secret.{discord_public_key,discord_client_secret,hello_greeting}` | `infra/serverless/secrets.tf` |
-| Firebase project, Auth, web app, Hosting site | `google_firebase_project.this`, `google_identity_platform_config.this`, `google_firebase_web_app.canvas`, `google_firebase_hosting_site.default` | `infra/serverless/firebase.tf` |
-| Hosting content and headers | `firebase deploy --only hosting` | `.github/workflows/frontend-deploy.yml`, `app/frontend/firebase.json` |
+| Firebase project, Auth, web app | `google_firebase_project.this`, `google_identity_platform_config.this`, `google_firebase_web_app.canvas` | `infra/serverless/firebase.tf` |
+| Frontend and realtime services, their images | `google_cloud_run_v2_service.frontend` / `.realtime`, `google_artifact_registry_repository.services`, SAs `run-frontend` / `run-realtime` | `infra/serverless/cloud_run_services.tf` |
+| Container images and release | `docker build` + `gcloud run deploy --image` | `.github/workflows/frontend-deploy.yml`, `app/frontend/Dockerfile`, `app/frontend/nginx.conf`, `app/realtime/Dockerfile` |
 | Spans | `exportSpan` (Cloud Trace API v2) | `app/functions/*/src/trace.ts` |
 | App dashboard and alerts | `google_monitoring_dashboard.*`, `google_monitoring_alert_policy.*` | `infra/serverless/dashboards.tf`, `alerts.tf` |

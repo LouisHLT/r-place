@@ -5,7 +5,7 @@ commands assume prd (`gcloud config set project teampasx-cloudnative-prd`); repl
 needed. `GW` is `terraform -chdir=infra/serverless output -raw gateway_url`.
 
 The reference is `main`, which includes #176 (discord-proxy publishes, plus Cloud Trace spans),
-#177 (Firebase Hosting) and #178 (snapshot-notifier).
+#177 (frontend deployment) and #178 (snapshot-notifier), and ADR-0024 (frontend and realtime on Cloud Run).
 
 ## 1. Claims and proofs
 
@@ -24,8 +24,8 @@ The reference is `main`, which includes #176 (discord-proxy publishes, plus Clou
 | The apply identity is usable only from its own GitHub environment | `apply_from_environment` binds `attribute.environment/{env}`; `attribute_condition` limits the repository | `auth-check` jobs *apply account is refused outside an environment* and *prd apply account is refused to a job of the dev environment* pass |
 | prd changes need a human approval | GitHub environment `prd` with required reviewers (the three members) | The prd jobs of `terraform-deploy` (`terraform-run` and the `deploy` job of `frontend-deploy`) wait on *Review deployments* |
 | Signing without key files | `roles/iam.serviceAccountTokenCreator` of `fn-auth-callback` and `fn-snapshot-notifier` **on themselves** (IAM signBlob) | No user-managed key on any SA: `gcloud iam service-accounts keys list --iam-account=<sa> --managed-by=user` |
-| HTTPS everywhere | Gateway `schemes: [https]`; Cloud Run functions, Firebase Hosting, Firestore, Cloud Trace API and Discord are HTTPS only | Every URL in the demo is `https://`. What `http://` on the gateway answers is to be checked live |
-| Clients cannot write to the database | `infra/serverless/firestore.rules`: deny by default, `allow write: if false` everywhere, read of `chunks` and `config` only if `request.auth != null`, read of `ratelimits/{userId}` only by its owner (`request.auth.uid == 'discord:' + userId`) | A write from the browser console fails with *Missing or insufficient permissions* |
+| HTTPS everywhere | Gateway `schemes: [https]`; Cloud Run functions and services (`frontend`, `realtime`), Firestore, Cloud Trace API and Discord are HTTPS only | Every URL in the demo is `https://`. What `http://` on the gateway answers is to be checked live |
+| Clients cannot read or write the database | `infra/serverless/firestore.rules`: `allow read, write: if false` on every document, no other rule. The browser has no Firestore SDK; it reads through the `realtime` service, which checks the Firebase ID token and streams only the requested chunks, `config/system` and the caller's own `ratelimits` bucket (ADR-0024) | Any Firestore read or write from a client fails with *Missing or insufficient permissions*; `curl <realtime_url>/stream` answers 401 |
 | Admin commands are checked by the backend | The proxy has no business logic. `isUserAdmin` in `draw-worker/src/admin-auth.ts` checks the role `ADMIN_ROLE_ID`, `ADMIN_USER_IDS` and `config/system.admins` | `/admin pause` from a non-admin -> refused, logged *Unauthorized admin command* |
 | Credentials are not logged | `snapshot-notifier` never logs the signed URL or the interaction token (comment in `index.ts`) | Logs Explorer on `snapshot-notifier` |
 | Secrets are not committed | `secret-scan` (gitleaks, whole history) on every PR and push to `main`; required by the ruleset | green `secret-scan` check |
@@ -102,7 +102,7 @@ Other credentials:
 - **Supply chain.** Pinned versions:
   - gitleaks: version pinned and checked with SHA-256;
   - Terraform 1.9.8;
-  - firebase-tools 15.36.0;
+  - base images `node:22-slim` and `nginxinc/nginx-unprivileged:1.27-alpine`;
   - Helm charts `0.9.3`, `2.13.0`, `14.3.1`.
 
 ## 5. Network and data

@@ -37,3 +37,9 @@ The decision stands (strict TypeScript, Vite, Canvas 2D, no UI framework). The i
 - The Firebase JS SDK (`firebase/app`, `firebase/firestore`, `firebase/auth`) is now the one runtime dependency, built as its own `firebase` chunk (`vite.config.ts`), so the bundle size and "zero runtime dependencies" figures above no longer hold.
 - The frontend does not import `@teampasx/common`: it keeps its own copy of the chunk math (`realtime/realtime-manager.ts`, 64×64 chunks, IDs `chunk_X_Y`).
 - It is hosted on Firebase Hosting only, deployed by each release (`frontend-deploy` workflow); see [frontend.md](../frontend.md).
+
+## Update 2026-12-06
+
+The Firebase SDK in the bundle is now `firebase/app` and `firebase/auth` only (no Firestore), and
+the frontend is an nginx container on Cloud Run, not Firebase Hosting
+([ADR-0024](0024-containers-on-cloud-run-no-firestore-in-the-browser.md)).

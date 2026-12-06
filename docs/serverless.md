@@ -226,8 +226,9 @@ object has no interaction metadata (an object uploaded by hand) or when Discord 
 Discord 429/5xx or unreachable) so that Pub/Sub retries. The worker edits the answer before the
 upload, so its "being prepared" message can never overwrite the link.
 
-Data in Firestore (the frontend listens to `chunks/*` and `config/system`; signed-in clients can read them, nobody can write from a client; the rules are
-in `infra/serverless/firestore.rules`):
+Data in Firestore. No client reads or writes it: the rules in `infra/serverless/firestore.rules`
+deny everything to browsers. `draw-worker` writes it; the `realtime` service reads it and streams it
+to the browser (see *Realtime stream* below):
 
 - `chunks/chunk_X_Y`: 64×64 tile, `pixels["lx,ly"] = {color, author, timestamp}`. Each tile is written
   in one transaction that also reads the epoch: concurrent writes retry instead of losing a pixel,
@@ -238,15 +239,34 @@ in `infra/serverless/firestore.rules`):
 - `ratelimits/{discordId}`: token bucket, 20 pixels per minute, `overrideLimit` set by `/admin ratelimit`.
 
 Drawing on the web requires a Discord login. Web login (ADR-0009): Discord OAuth2 → `auth-callback` → custom token → the browser signs in to
-Firebase → its ID token is checked by the Firestore rules, and by **API Gateway** on `/draw`, which
+Firebase → its ID token is checked by the `realtime` service when a stream opens, and by **API Gateway** on `/draw`, which
 then forwards the verified identity to the function (`X-Apigateway-Api-Userinfo`). Nothing else can
 call the function, so the identity cannot be forged.
+
+### Realtime stream (ADR-0024)
+
+`app/realtime` is a container (`app/realtime/Dockerfile`, Node 22) run by the Cloud Run service
+`realtime` (`infra/serverless/cloud_run_services.tf`, SA `run-realtime` with `roles/datastore.viewer`
+and `roles/logging.logWriter` only). It replaces the Firestore listeners the browser used to open.
+
+- `GET /stream?chunks=chunk_X_Y,...` (400 chunks at most) with `Authorization: Bearer <Firebase ID
+  token>`: the service verifies the token (signature against Google's securetoken keys, issuer
+  `https://securetoken.google.com/<project>`, audience `<project>`, expiry), then answers a
+  `text/event-stream`. Events: `system` (`config/system`), `chunk` (the full chunk, an empty one when
+  the document does not exist), `ratelimit` (the bucket of the token's own Discord user). The current
+  value is sent first, then each change; `: ping` every 20 s keeps the connection open.
+- One Firestore listener per document per instance, shared by every stream, with the last value
+  cached: a new stream after a pan reads nothing more from Firestore.
+- Public (`allUsers` invoker): API Gateway does not stream responses, so the service checks the token
+  itself. CORS allows `frontend_origin` only. Request timeout 60 min, 1000 streams per instance, 0 to
+  `realtime_max_instances` (3) instances; the browser opens a new stream when one ends.
+- `GET /health` answers `ok`. Tests: `npm test` in `app/realtime` (in-memory Firestore, real HTTP).
 
 ## Configure an environment for the application (once per environment)
 
 1. Discord developer portal, the one application shared by dev and prd:
    - OAuth2 → Redirects: add the `frontend_origin` output of the environment (by default
-     `https://<project>.web.app`); both environments' origins stay listed.
+     the URL of the `frontend` Cloud Run service); both environments' origins stay listed.
    - General → Interactions endpoint URL: `<gateway_url>/discord/interactions`, only for the
      environment the bot should answer in (see below).
 2. `infra/serverless/<env>.tfvars`: `discord_client_id` (the application ID, public) and
@@ -274,8 +294,9 @@ call the function, so the identity cannot be forged.
    One Discord application has one interactions URL: with the same application in dev and prd, the
    bot answers in the environment whose `gateway_url` is set in the portal. OAuth2 redirects can be
    several, so the web login works in both.
-5. Nothing to do for the frontend: each release builds it from `terraform output -json frontend_build_env`
-   and deploys it to the default Hosting site (see [frontend.md](frontend.md#9-build-and-deployment-issue-168)).
+5. Nothing to do for the frontend and realtime services: each release builds their images (the
+   frontend with `terraform output -json frontend_build_env`), pushes them to Artifact Registry
+   `services` and deploys them on Cloud Run (see [frontend.md](frontend.md#9-build-and-deployment-issue-168-adr-0024)).
 
 Check: `curl -X POST <gateway_url>/draw` answers 401 (no Firebase token); the worker URL answers 403
 from the internet; `/discord/interactions` with a bad signature answers 401.
